@@ -7,7 +7,7 @@ using namespace geode::prelude;
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, SetLevel, StartRace };
+enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, SetLevel, StartRace, RoomStatus };
 
 class RacePopup : public Popup {
     EventListener<web::WebTask> m_listener;
@@ -81,6 +81,10 @@ class RacePopup : public Popup {
 
     void onRefresh(CCObject*) {
         if (m_token.empty()) return ensureSession();
+        if (!m_roomId.empty()) {
+            send("GET", "/v1/races/" + m_roomId, RequestKind::RoomStatus);
+            return;
+        }
         loadRooms();
     }
 
@@ -137,7 +141,7 @@ class RacePopup : public Popup {
             return;
         }
 
-        if (m_request == RequestKind::SetLevel || m_request == RequestKind::StartRace) {
+        if (m_request == RequestKind::SetLevel || m_request == RequestKind::StartRace || m_request == RequestKind::RoomStatus) {
             auto raceStatus = data["race"]["status"].asString();
             auto levelName = data["race"]["levelName"].asString();
             auto playersNow = data["race"]["players"].asArray();
@@ -147,9 +151,9 @@ class RacePopup : public Popup {
                     m_roomId.substr(0, 8), levelName ? levelName.unwrap() : "Not selected",
                     playerCount, raceStatus ? raceStatus.unwrap() : "waiting").c_str());
             }
-            setStatus(m_request == RequestKind::SetLevel
-                ? "Level saved. Get at least 2 racers, then start."
-                : "Race started! Play the selected level in Geometry Dash.");
+            if (m_request == RequestKind::SetLevel) setStatus("Level saved. Get at least 2 racers, then start.");
+            else if (m_request == RequestKind::StartRace) setStatus("Race started! Play the selected level in Geometry Dash.");
+            else setStatus("Room refreshed.");
             return;
         }
 
