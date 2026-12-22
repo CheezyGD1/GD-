@@ -24,7 +24,7 @@ float number(std::string const& value) {
     try { return std::stof(value); } catch (...) { return 0.f; }
 }
 std::string safeName(std::string value) {
-    for (auto& ch : value) if (ch == '^' || ch == '\\n' || ch == '\\r') ch = ' ';
+    for (auto& ch : value) if (ch == '^' || ch == '\n' || ch == '\r') ch = ' ';
     return value.empty() ? "Template" : value;
 }
 std::string encode(Item const& item) {
@@ -52,7 +52,7 @@ std::string serializeObject(GameObject* obj, LevelEditorLayer* layer, float cx, 
 std::vector<Item> load() {
     std::vector<Item> items;
     auto raw = Mod::get()->getSavedValue<std::string>(kSaveKey, "");
-    for (auto const& line : split(raw, '\\n')) {
+    for (auto const& line : split(raw, '\n')) {
         auto halves = split(line, '^');
         if (halves.size() != 3) continue;
         auto center = split(halves[1], ',');
@@ -87,7 +87,7 @@ bool saveSelection(EditorUI* ui, std::string& message) {
     for (auto obj : objects) item.objects += serializeObject(obj, ui->m_editorLayer, item.centerX, item.centerY);
 
     auto raw = Mod::get()->getSavedValue<std::string>(kSaveKey, "");
-    if (!raw.empty()) raw += "\\n";
+    if (!raw.empty()) raw += "\n";
     raw += encode(item);
     Mod::get()->setSavedValue<std::string>(kSaveKey, raw);
     message = fmt::format("Saved {} ({} objects).", item.name, objects.size());
