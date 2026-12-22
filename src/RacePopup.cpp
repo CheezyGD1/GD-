@@ -7,7 +7,7 @@ using namespace geode::prelude;
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, SetLevel, StartRace, RoomStatus };
+enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, SetLevel, StartRace, RoomStatus, PollRoom };
 
 class RacePopup : public Popup {
     EventListener<web::WebTask> m_listener;
@@ -17,6 +17,7 @@ class RacePopup : public Popup {
     std::string m_token;
     std::string m_roomId;
     RequestKind m_request = RequestKind::None;
+    bool m_requestPending = false;
 
     void setStatus(std::string const& text) {
         if (m_status) m_status->setString(text.c_str());
@@ -24,6 +25,7 @@ class RacePopup : public Popup {
 
     void send(std::string const& method, std::string const& path, RequestKind kind, std::string const& body = {}) {
         m_request = kind;
+        m_requestPending = true;
         setStatus("Connecting...");
         web::WebRequest request;
         request.header("Accept", "application/json");
@@ -79,6 +81,11 @@ class RacePopup : public Popup {
         send("POST", "/v1/races/" + m_roomId + "/start", RequestKind::StartRace, "{}");
     }
 
+    void onPoll(float) {
+        if (m_token.empty() || m_roomId.empty() || m_requestPending) return;
+        send("GET", "/v1/races/" + m_roomId, RequestKind::PollRoom);
+    }
+
     void onRefresh(CCObject*) {
         if (m_token.empty()) return ensureSession();
         if (!m_roomId.empty()) {
@@ -89,6 +96,7 @@ class RacePopup : public Popup {
     }
 
     void onTask(web::WebTask::Event* event) {
+        m_requestPending = false;
         if (event->isCancelled()) {
             setStatus("Request cancelled.");
             return;
@@ -141,7 +149,7 @@ class RacePopup : public Popup {
             return;
         }
 
-        if (m_request == RequestKind::SetLevel || m_request == RequestKind::StartRace || m_request == RequestKind::RoomStatus) {
+        if (m_request == RequestKind::SetLevel || m_request == RequestKind::StartRace || m_request == RequestKind::RoomStatus || m_request == RequestKind::PollRoom) {
             auto raceStatus = data["race"]["status"].asString();
             auto levelName = data["race"]["levelName"].asString();
             auto playersNow = data["race"]["players"].asArray();
@@ -153,7 +161,7 @@ class RacePopup : public Popup {
             }
             if (m_request == RequestKind::SetLevel) setStatus("Level saved. Get at least 2 racers, then start.");
             else if (m_request == RequestKind::StartRace) setStatus("Race started! Play the selected level in Geometry Dash.");
-            else setStatus("Room refreshed.");
+            else if (m_request == RequestKind::RoomStatus) setStatus("Room refreshed.");
             return;
         }
 
@@ -210,6 +218,7 @@ class RacePopup : public Popup {
         m_buttonMenu->addChildAtPosition(refresh, Anchor::Bottom, {0.f, -18.f});
 
         m_listener.bind(this, &RacePopup::onTask);
+        this->schedule(schedule_selector(RacePopup::onPoll), 3.f);
         ensureSession();
         return true;
     }
