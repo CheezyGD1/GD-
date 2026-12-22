@@ -29,15 +29,13 @@ class RacePopup : public Popup {
         request.header("Accept", "application/json");
         if (!m_token.empty()) request.header("Authorization", "Bearer " + m_token);
 
-        web::WebTask task;
         if (method == "GET") {
-            task = request.get(std::string(API) + path);
+            m_listener.setFilter(request.get(std::string(API) + path));
         } else {
             request.header("Content-Type", "application/json");
             if (!body.empty()) request.bodyString(body);
-            task = request.send(method, std::string(API) + path);
+            m_listener.setFilter(request.send(method, std::string(API) + path));
         }
-        m_listener.setFilter(task);
     }
 
     void ensureSession() {
@@ -141,7 +139,6 @@ class RacePopup : public Popup {
 
         m_status = CCLabelBMFont::create("Connecting to GD+ Race...", "chatFont.fnt");
         m_status->setScale(.48f);
-        m_status->setWidth(310.f);
         m_mainLayer->addChildAtPosition(m_status, Anchor::Center, {0.f, 48.f});
 
         m_roomInfo = CCLabelBMFont::create("No active room selected.", "bigFont.fnt");
