@@ -145,4 +145,36 @@ bool place(EditorUI* ui, Item const& item, std::string& message) {
     message = fmt::format("Placed {} objects from {}.", created->count(), item.name);
     return true;
 }
+
+bool rename(size_t index, std::string const& name, std::string& message) {
+    auto items = load();
+    if (index >= items.size()) { message = "That template no longer exists."; return false; }
+    auto clean = safeName(name);
+    if (clean.empty() || clean.size() > 32) { message = "Use a name between 1 and 32 characters."; return false; }
+    items[index].name = clean;
+    std::string raw;
+    for (auto const& item : items) {
+        if (!raw.empty()) raw += "\\n";
+        raw += encode(item);
+    }
+    Mod::get()->setSavedValue<std::string>(kSaveKey, raw);
+    message = "Renamed template to " + clean + ".";
+    return true;
+}
+
+bool erase(size_t index, std::string& message) {
+    auto items = load();
+    if (index >= items.size()) { message = "That template no longer exists."; return false; }
+    auto removed = items[index].name;
+    items.erase(items.begin() + static_cast<std::ptrdiff_t>(index));
+    std::string raw;
+    for (auto const& item : items) {
+        if (!raw.empty()) raw += "\\n";
+        raw += encode(item);
+    }
+    Mod::get()->setSavedValue<std::string>(kSaveKey, raw);
+    message = "Deleted " + removed + ".";
+    return true;
+}
+
 } // namespace gdplus::templates
