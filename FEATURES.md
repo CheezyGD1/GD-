@@ -1,15 +1,14 @@
 # GD+ Feature Roadmap
 
-GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The yellow-and-black cube-plus identity is retained. This file is the accepted product scope; checkboxes track implementation, not promises of availability.
+GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The yellow-and-black cube-plus identity is retained. Checkboxes track implementation, not promises of availability.
 
 ## Status key
-- [ ] Not implemented
-- [x] Implemented and tested
-
-> At this bootstrap stage, all features below are planned and unchecked. The repository currently contains only the Geode entry point and build scaffold.
+- [x] Implemented in the client
+- [ ] Not implemented or not yet tested
 
 ## GD+ Hub and social foundation
-- [ ] GD+ Hub entry point and navigation for Friends, Parties, Watch, Race, Creator, and Notifications.
+- [x] Separate GD+ and Race entry buttons on the Geometry Dash main menu.
+- [ ] Full GD+ Hub navigation for Friends, Parties, Watch, Race, Creator, and Notifications.
 - [ ] Friend list with online/offline/playing presence, requests, join-friend actions, and privacy controls.
 - [ ] Party creation, private/public invite links, invite notifications, member roles, kick/leave controls.
 - [ ] Group chats independent of parties.
@@ -19,6 +18,21 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 - [ ] Private friend notes and labels.
 - [ ] Central notification inbox with read/unread state and notification preferences.
 
+## Race and competition
+- [x] Dedicated Race entry point on the main menu.
+- [x] Initial Race screen explaining the planned race destinations and current online-service limitation.
+- [ ] Race screen with in-page tabs for Quick Match, Create Room, Friends, Leaderboards, and History.
+- [ ] Public/private race rooms and matchmaking.
+- [ ] Friend challenges and party-to-race flow.
+- [ ] Live race progress, countdown, results, and reconnect handling.
+- [ ] Race spectator mode.
+- [ ] Custom race rules: attempts, checkpoints, level/difficulty constraints.
+- [ ] Team races.
+- [ ] Race seasons, leaderboards, and season rewards.
+- [ ] Personal race records and history.
+- [ ] Race replay playback and shareable results.
+- [ ] Tournaments and scheduled community events.
+
 ## Parties, voice, and live presence
 - [ ] Mobile party voice chat with explicit microphone permission, mute/unmute, per-member mute, output selection, and independent voice leave.
 - [ ] Party text chat and member activity.
@@ -27,17 +41,6 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 - [ ] Live notifications for followed creators.
 - [ ] Watch Parties with synchronized playback and party chat.
 - [ ] Live polls and viewer reactions.
-
-## Race and competition
-- [ ] Public/private race rooms and matchmaking.
-- [ ] Friend challenges and party-to-race flow.
-- [ ] Race spectator mode.
-- [ ] Custom race rules: attempts, checkpoints, level/difficulty constraints.
-- [ ] Team races.
-- [ ] Race seasons, leaderboards, and season rewards.
-- [ ] Personal race records and history.
-- [ ] Race replay playback and shareable results.
-- [ ] Tournaments and scheduled community events.
 
 ## Watch and creator media
 - [ ] Watch tab with searchable Geometry Dash gameplay videos.
@@ -85,9 +88,9 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 ## Implementation order
 1. Verify the exact Geode SDK/loader version and iOS build toolchain for GD 2.2091.
 2. Build a stable GD+ Hub shell and local profile/settings/notification UI.
-3. Implement local Deco Templates first (selection capture, metadata, thumbnail, library, reuse, undo).
-4. Add authenticated backend foundation: profiles, friends, parties, notifications, chat.
-5. Add race rooms and realtime match state.
+3. Finish and test local Deco Templates (selection capture, metadata, thumbnail, library, reuse, undo).
+4. Build Race UI and authenticated realtime race-room services.
+5. Add profiles, friends, parties, notifications, and chat.
 6. Add Watch uploads and video delivery, then GD Live and Watch Parties.
 7. Add Editor Collab with conflict-safe operation synchronization and recovery.
 8. Add progression, marketplace, community moderation, and creator analytics.
