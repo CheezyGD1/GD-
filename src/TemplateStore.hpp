@@ -8,6 +8,7 @@ namespace gdplus::templates {
 struct Item {
     std::string name;
     std::string objects;
+    std::string thumbnailPath;
     float centerX = 0.f;
     float centerY = 0.f;
 };
