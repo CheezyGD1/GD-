@@ -1,11 +1,12 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 
+#include "FeatureRegistry.hpp"
+
 using namespace geode::prelude;
 
-// First in-game GD+ entry point. This deliberately stays small while the
-// feature screens are implemented incrementally and tested against the
-// user's exact Geode/iOS loader version.
+// First in-game GD+ entry point. Feature status is centralized in
+// FeatureRegistry.hpp so the hub can grow without duplicating its directory.
 class $modify(GDPlusMenuLayer, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) {
@@ -43,16 +44,13 @@ class $modify(GDPlusMenuLayer, MenuLayer) {
 
     void onGDPlus(CCObject*) {
         FLAlertLayer::create(
-            "GD+",
-            "Welcome to GD+!\n\n"
-            "The in-game entry point is working. "
-            "Friends, Parties, Race, Watch, Editor Collab, "
-            "and Deco Templates are being added in stages.",
+            "GD+ Hub",
+            gdplus::makeHubSummary(),
             "Close"
         )->show();
     }
 };
 
 $on_mod(Loaded) {
-    log::info("GD+ loaded — main-menu entry point registered.");
+    log::info("GD+ loaded — hub entry point registered.");
 }
