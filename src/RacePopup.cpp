@@ -7,7 +7,7 @@ using namespace geode::prelude;
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms };
+enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, SetLevel, StartRace };
 
 class RacePopup : public Popup {
     EventListener<web::WebTask> m_listener;
@@ -59,6 +59,24 @@ class RacePopup : public Popup {
     void onCreateRoom(CCObject*) {
         if (m_token.empty()) return ensureSession();
         send("POST", "/v1/races", RequestKind::CreateRoom, R"({"maxPlayers":8})");
+    }
+
+    void onSetLevel(CCObject*) {
+        if (m_token.empty() || m_roomId.empty() || !m_levelInput) return;
+        auto raw = std::string(m_levelInput->getString());
+        int levelId = 0;
+        auto result = std::from_chars(raw.data(), raw.data() + raw.size(), levelId);
+        if (raw.empty() || result.ec != std::errc{} || result.ptr != raw.data() + raw.size() || levelId <= 0) {
+            setStatus("Enter a valid numeric Geometry Dash level ID.");
+            return;
+        }
+        auto body = fmt::format(R"({{"levelId":{} ,"levelName":"Level #{}"}})", levelId, levelId);
+        send("PATCH", "/v1/races/" + m_roomId + "/level", RequestKind::SetLevel, body);
+    }
+
+    void onStartRace(CCObject*) {
+        if (m_token.empty() || m_roomId.empty()) return;
+        send("POST", "/v1/races/" + m_roomId + "/start", RequestKind::StartRace, "{}");
     }
 
     void onRefresh(CCObject*) {
@@ -119,6 +137,22 @@ class RacePopup : public Popup {
             return;
         }
 
+        if (m_request == RequestKind::SetLevel || m_request == RequestKind::StartRace) {
+            auto raceStatus = data["race"]["status"].asString();
+            auto levelName = data["race"]["levelName"].asString();
+            auto playersNow = data["race"]["players"].asArray();
+            size_t playerCount = playersNow ? playersNow.unwrap().size() : 0;
+            if (m_roomInfo) {
+                m_roomInfo->setString(fmt::format("ROOM: {}\\nLEVEL: {}\\nPLAYERS: {}/8\\nSTATUS: {}",
+                    m_roomId.substr(0, 8), levelName ? levelName.unwrap() : "Not selected",
+                    playerCount, raceStatus ? raceStatus.unwrap() : "waiting").c_str());
+            }
+            setStatus(m_request == RequestKind::SetLevel
+                ? "Level saved. Get at least 2 racers, then start."
+                : "Race started! Play the selected level in Geometry Dash.");
+            return;
+        }
+
         if (m_request == RequestKind::OpenRooms) {
             auto races = data["races"].asArray();
             size_t count = races ? races.unwrap().size() : 0;
@@ -144,6 +178,19 @@ class RacePopup : public Popup {
         m_roomInfo = CCLabelBMFont::create("No active room selected.", "bigFont.fnt");
         m_roomInfo->setScale(.48f);
         m_mainLayer->addChildAtPosition(m_roomInfo, Anchor::Center, {0.f, -4.f});
+
+        m_levelInput = CCTextInputNode::create(112.f, 30.f, "Level ID", "bigFont.fnt");
+        m_levelInput->setLabelPlaceholderColor(ccc3(170, 170, 170));
+        m_mainLayer->addChildAtPosition(m_levelInput, Anchor::Center, {0.f, -58.f});
+
+        auto saveLevel = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Set Level", "goldFont.fnt", "GJ_button_02.png", .62f),
+            this, menu_selector(RacePopup::onSetLevel));
+        auto start = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Start Race", "goldFont.fnt", "GJ_button_01.png", .62f),
+            this, menu_selector(RacePopup::onStartRace));
+        m_buttonMenu->addChildAtPosition(saveLevel, Anchor::Bottom, {-90.f, 54.f});
+        m_buttonMenu->addChildAtPosition(start, Anchor::Bottom, {90.f, 54.f});
 
         auto quick = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Quick Match", "goldFont.fnt", "GJ_button_01.png", .75f),
