@@ -1,0 +1,140 @@
+#include "TemplateStore.hpp"
+
+#include <Geode/binding/GameObject.hpp>
+#include <Geode/binding/LevelEditorLayer.hpp>
+#include <fmt/format.h>
+#include <algorithm>
+#include <cmath>
+#include <sstream>
+
+using namespace geode::prelude;
+
+namespace gdplus::templates {
+namespace {
+constexpr char const* kSaveKey = "deco-template-library-v1";
+
+std::vector<std::string> split(std::string const& value, char delim) {
+    std::vector<std::string> out;
+    std::stringstream stream(value);
+    std::string part;
+    while (std::getline(stream, part, delim)) out.push_back(part);
+    return out;
+}
+float number(std::string const& value) {
+    try { return std::stof(value); } catch (...) { return 0.f; }
+}
+std::string safeName(std::string value) {
+    for (auto& c : value) if (c == '^' || c == '\\n' || c == '\\r') c = ' ';
+    return value.empty() ? "Template" : value;
+}
+std::string encode(Item const& item) {
+    return safeName(item.name) + "^" + fmt::format("{:.3f},{:.3f}^{}", item.centerX, item.centerY, item.objects);
+}
+std::string serializeObject(GameObject* obj, float cx, float cy) {
+    auto p = obj->getPosition();
+    std::string out = fmt::format("1,{},2,{:.3f},3,{:.3f}", obj->m_objectID, p.x - cx, p.y - cy);
+    if (obj->m_isFlipX) out += ",4,1";
+    if (obj->m_isFlipY) out += ",5,1";
+    if (std::fabs(obj->getRotation()) > 0.001f) out += fmt::format(",6,{:.3f}", obj->getRotation());
+    if (std::fabs(obj->getScaleX() - 1.f) > 0.001f || std::fabs(obj->getScaleY() - 1.f) > 0.001f)
+        out += fmt::format(",128,{:.3f},129,{:.3f}", obj->getScaleX(), obj->getScaleY());
+    return out + ";";
+}
+} // namespace
+
+std::vector<Item> load() {
+    std::vector<Item> items;
+    auto raw = Mod::get()->getSavedValue<std::string>(kSaveKey, "");
+    for (auto const& line : split(raw, '\\n')) {
+        auto halves = split(line, '^');
+        if (halves.size() != 3) continue;
+        auto center = split(halves[1], ',');
+        if (center.size() != 2 || halves[2].empty()) continue;
+        items.push_back({halves[0], halves[2], number(center[0]), number(center[1])});
+    }
+    return items;
+}
+
+bool saveSelection(EditorUI* ui, std::string& message) {
+    if (!ui) { message = "Editor is not ready."; return false; }
+    auto selected = ui->getSelectedObjects();
+    if (!selected || selected->count() == 0) {
+        message = "Select the objects you want to save, then tap + again.";
+        return false;
+    }
+    std::vector<GameObject*> objects;
+    for (auto obj : CCArrayExt<GameObject*>(selected)) if (obj) objects.push_back(obj);
+    if (objects.empty()) { message = "No valid objects are selected."; return false; }
+
+    auto first = objects.front()->getPosition();
+    float minX = first.x, maxX = first.x, minY = first.y, maxY = first.y;
+    for (auto obj : objects) {
+        auto p = obj->getPosition();
+        minX = std::min(minX, p.x); maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y); maxY = std::max(maxY, p.y);
+    }
+    Item item;
+    item.centerX = (minX + maxX) * 0.5f;
+    item.centerY = (minY + maxY) * 0.5f;
+    item.name = "Template " + std::to_string(load().size() + 1);
+    for (auto obj : objects) item.objects += serializeObject(obj, item.centerX, item.centerY);
+
+    auto raw = Mod::get()->getSavedValue<std::string>(kSaveKey, "");
+    if (!raw.empty()) raw += "\\n";
+    raw += encode(item);
+    Mod::get()->setSavedValue<std::string>(kSaveKey, raw);
+    message = fmt::format("Saved {} ({} objects).", item.name, objects.size());
+    return true;
+}
+
+bool place(EditorUI* ui, Item const& item, std::string& message) {
+    if (!ui || !ui->m_editorLayer) { message = "Open a level in the editor first."; return false; }
+    auto layer = ui->m_editorLayer;
+    float targetX = 0.f, targetY = 0.f;
+    auto selected = ui->getSelectedObjects();
+    if (selected && selected->count() > 0) {
+        int count = 0;
+        for (auto obj : CCArrayExt<GameObject*>(selected)) {
+            if (!obj) continue;
+            auto p = obj->getPosition();
+            targetX += p.x; targetY += p.y; ++count;
+        }
+        if (count > 0) { targetX /= count; targetY /= count; }
+    } else {
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        auto center = layer->convertToNodeSpace(ccp(win.width * 0.5f, win.height * 0.5f));
+        targetX = center.x; targetY = center.y;
+    }
+
+    std::string translated;
+    std::stringstream stream(item.objects);
+    std::string object;
+    while (std::getline(stream, object, ';')) {
+        if (object.empty()) continue;
+        auto p2 = object.find(",2,");
+        if (p2 == std::string::npos) continue;
+        auto xStart = p2 + 3;
+        auto xEnd = object.find(',', xStart);
+        if (xEnd == std::string::npos) continue;
+        auto p3 = object.find(",3,", xEnd);
+        if (p3 == std::string::npos) continue;
+        auto yStart = p3 + 3;
+        auto yEnd = object.find(',', yStart);
+        if (yEnd == std::string::npos) yEnd = object.size();
+        float x = number(object.substr(xStart, xEnd - xStart)) + targetX;
+        float y = number(object.substr(yStart, yEnd - yStart)) + targetY;
+        translated += object.substr(0, xStart) + fmt::format("{:.3f}", x)
+            + object.substr(xEnd, yStart - xEnd) + fmt::format("{:.3f}", y)
+            + object.substr(yEnd) + ";";
+    }
+    if (translated.empty()) { message = "This template contains no usable objects."; return false; }
+
+    auto created = layer->createObjectsFromString(translated, false, true);
+    if (!created || created->count() == 0) {
+        message = "Geometry Dash could not place this template.";
+        return false;
+    }
+    message = fmt::format("Placed {} objects from {}.", created->count(), item.name);
+    return true;
+}
+} // namespace gdplus::templates
