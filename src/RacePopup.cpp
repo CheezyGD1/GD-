@@ -1,0 +1,181 @@
+#include <Geode/Geode.hpp>
+#include <Geode/utils/web.hpp>
+#include <charconv>
+#include <string>
+
+using namespace geode::prelude;
+
+namespace {
+constexpr auto API = "https://gdplus-race-api.onrender.com";
+enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms };
+
+class RacePopup : public Popup {
+    EventListener<web::WebTask> m_listener;
+    CCLabelBMFont* m_status = nullptr;
+    CCLabelBMFont* m_roomInfo = nullptr;
+    CCTextInputNode* m_levelInput = nullptr;
+    std::string m_token;
+    std::string m_roomId;
+    RequestKind m_request = RequestKind::None;
+
+    void setStatus(std::string const& text) {
+        if (m_status) m_status->setString(text.c_str());
+    }
+
+    void send(std::string const& method, std::string const& path, RequestKind kind, std::string const& body = {}) {
+        m_request = kind;
+        setStatus("Connecting...");
+        web::WebRequest request;
+        request.header("Accept", "application/json");
+        if (!m_token.empty()) request.header("Authorization", "Bearer " + m_token);
+
+        web::WebTask task;
+        if (method == "GET") {
+            task = request.get(std::string(API) + path);
+        } else {
+            request.header("Content-Type", "application/json");
+            if (!body.empty()) request.bodyString(body);
+            task = request.send(method, std::string(API) + path);
+        }
+        m_listener.setFilter(task);
+    }
+
+    void ensureSession() {
+        if (!m_token.empty()) {
+            loadRooms();
+            return;
+        }
+        send("POST", "/v1/session", RequestKind::Session, R"({"displayName":"GD+ Player"})");
+    }
+
+    void loadRooms() {
+        send("GET", "/v1/races/open", RequestKind::OpenRooms);
+    }
+
+    void onQuickMatch(CCObject*) {
+        if (m_token.empty()) return ensureSession();
+        send("POST", "/v1/races/quick-match", RequestKind::QuickMatch,
+             R"({"levelId":null,"levelName":"Choose a level"})");
+    }
+
+    void onCreateRoom(CCObject*) {
+        if (m_token.empty()) return ensureSession();
+        send("POST", "/v1/races", RequestKind::CreateRoom, R"({"maxPlayers":8})");
+    }
+
+    void onRefresh(CCObject*) {
+        if (m_token.empty()) return ensureSession();
+        loadRooms();
+    }
+
+    void onTask(web::WebTask::Event* event) {
+        if (event->isCancelled()) {
+            setStatus("Request cancelled.");
+            return;
+        }
+        auto response = event->getValue();
+        if (!response) return;
+        if (!response->ok()) {
+            if (response->code() == 401) {
+                m_token.clear();
+                Mod::get()->setSavedValue("gdplus-race-token", std::string{});
+                setStatus("Session expired. Tap Refresh to reconnect.");
+            } else {
+                setStatus(fmt::format("Server error ({})", response->code()));
+            }
+            return;
+        }
+
+        auto parsed = response->json();
+        if (!parsed) {
+            setStatus("Couldn't read the server response.");
+            return;
+        }
+        auto data = parsed.unwrap();
+
+        if (m_request == RequestKind::Session) {
+            auto token = data["token"].asString();
+            if (!token) {
+                setStatus("Sign-in response was missing a session token.");
+                return;
+            }
+            m_token = token.unwrap();
+            Mod::get()->setSavedValue("gdplus-race-token", m_token);
+            loadRooms();
+            return;
+        }
+
+        if (m_request == RequestKind::QuickMatch || m_request == RequestKind::CreateRoom) {
+            auto id = data["race"]["id"].asString();
+            if (id) m_roomId = id.unwrap();
+            auto status = data["race"]["status"].asString();
+            auto count = data["race"]["players"].asArray();
+            size_t players = count ? count.unwrap().size() : 0;
+            if (m_roomInfo) {
+                m_roomInfo->setString(fmt::format("ROOM: {}\nPLAYERS: {}/8\nSTATUS: {}",
+                    m_roomId.substr(0, 8), players, status ? status.unwrap() : "waiting").c_str());
+            }
+            setStatus(m_request == RequestKind::CreateRoom
+                ? "Room created. Waiting for racers."
+                : "Matchmaking complete. Waiting for another racer.");
+            return;
+        }
+
+        if (m_request == RequestKind::OpenRooms) {
+            auto races = data["races"].asArray();
+            size_t count = races ? races.unwrap().size() : 0;
+            setStatus(fmt::format("{} open race room(s). Tap Quick Match to join one.", count));
+            if (m_roomInfo && m_roomId.empty()) m_roomInfo->setString("No active room selected.");
+        }
+    }
+
+    bool init() override {
+        if (!Popup::init(360.f, 260.f)) return false;
+        this->setTitle("GD+ RACE");
+
+        m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
+
+        auto intro = CCLabelBMFont::create("Find racers. Retry as many times as you need.", "chatFont.fnt");
+        intro->setScale(.48f);
+        m_mainLayer->addChildAtPosition(intro, Anchor::Top, {0.f, -42.f});
+
+        m_status = CCLabelBMFont::create("Connecting to GD+ Race...", "chatFont.fnt");
+        m_status->setScale(.48f);
+        m_status->setWidth(310.f);
+        m_mainLayer->addChildAtPosition(m_status, Anchor::Center, {0.f, 48.f});
+
+        m_roomInfo = CCLabelBMFont::create("No active room selected.", "bigFont.fnt");
+        m_roomInfo->setScale(.48f);
+        m_mainLayer->addChildAtPosition(m_roomInfo, Anchor::Center, {0.f, -4.f});
+
+        auto quick = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Quick Match", "goldFont.fnt", "GJ_button_01.png", .75f),
+            this, menu_selector(RacePopup::onQuickMatch));
+        auto create = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Create Room", "goldFont.fnt", "GJ_button_02.png", .75f),
+            this, menu_selector(RacePopup::onCreateRoom));
+        auto refresh = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Refresh", "goldFont.fnt", "GJ_button_04.png", .65f),
+            this, menu_selector(RacePopup::onRefresh));
+        m_buttonMenu->addChildAtPosition(quick, Anchor::Bottom, {-105.f, 20.f});
+        m_buttonMenu->addChildAtPosition(create, Anchor::Bottom, {105.f, 20.f});
+        m_buttonMenu->addChildAtPosition(refresh, Anchor::Bottom, {0.f, -18.f});
+
+        m_listener.bind(this, &RacePopup::onTask);
+        ensureSession();
+        return true;
+    }
+
+public:
+    static RacePopup* create() {
+        auto ret = new RacePopup();
+        if (ret && ret->init()) { ret->autorelease(); return ret; }
+        CC_SAFE_DELETE(ret);
+        return nullptr;
+    }
+};
+}
+
+void showGDPlusRacePopup() {
+    if (auto popup = RacePopup::create()) popup->show();
+}
