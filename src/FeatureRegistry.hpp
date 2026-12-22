@@ -26,7 +26,7 @@ inline constexpr std::array<FeatureInfo, 9> FEATURES{{
     {"Race", FeatureStatus::Planned, "Rooms, matchmaking, live progress, and race results."},
     {"Watch", FeatureStatus::Planned, "Creator videos, clips, playlists, and live streams."},
     {"Editor Collab", FeatureStatus::Planned, "Shared editing sessions with roles and version history."},
-    {"Deco Templates", FeatureStatus::Planned, "Save, organize, preview, and reuse selected decorations."},
+    {"Deco Templates", FeatureStatus::InProgress, "Save selected objects, preview templates, and place them again."},
     {"Notifications", FeatureStatus::Planned, "Invites, friend activity, race alerts, and live updates."}
 }};
 
