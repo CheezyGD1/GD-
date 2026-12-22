@@ -3,6 +3,8 @@
 
 #include "FeatureRegistry.hpp"
 
+void showGDPlusRacePopup();
+
 using namespace geode::prelude;
 
 // GD+ currently exposes two separate main-menu destinations: the hub and Race.
@@ -56,11 +58,7 @@ class $modify(GDPlusMenuLayer, MenuLayer) {
     }
 
     void onRace(CCObject*) {
-        FLAlertLayer::create(
-            "GD+ RACE",
-            gdplus::makeRaceSummary(),
-            "Close"
-        )->show();
+        showGDPlusRacePopup();
     }
 };
 
