@@ -14,43 +14,29 @@ class DecoTemplatesPopup : public Popup {
     CCLabelBMFont* m_selectionLabel = nullptr;
 
     void addThumbnail(CCNode* card, gdplus::templates::Item const& item) {
-        auto preview = CCLayerColor::create(ccc4(18, 18, 24, 255), 88.f, 42.f);
-        preview->setPosition({10.f, 24.f});
-        card->addChild(preview);
-
-        std::vector<CCPoint> points;
-        std::stringstream stream(item.objects);
-        std::string object;
-        float minX = 0.f, maxX = 0.f, minY = 0.f, maxY = 0.f;
-        bool first = true;
-        while (std::getline(stream, object, ';')) {
-            auto p2 = object.find(",2,");
-            auto p3 = object.find(",3,", p2 == std::string::npos ? 0 : p2 + 3);
-            if (p2 == std::string::npos || p3 == std::string::npos) continue;
-            auto xEnd = object.find(',', p2 + 3);
-            auto yEnd = object.find(',', p3 + 3);
-            float x = 0.f, y = 0.f;
-            try {
-                x = std::stof(object.substr(p2 + 3, xEnd == std::string::npos ? std::string::npos : xEnd - p2 - 3));
-                y = std::stof(object.substr(p3 + 3, yEnd == std::string::npos ? std::string::npos : yEnd - p3 - 3));
-            } catch (...) { continue; }
-            points.push_back({x, y});
-            if (first) { minX = maxX = x; minY = maxY = y; first = false; }
-            else { minX = std::min(minX, x); maxX = std::max(maxX, x); minY = std::min(minY, y); maxY = std::max(maxY, y); }
+        if (!item.thumbnailPath.empty()) {
+            auto image = CCSprite::create(item.thumbnailPath.c_str());
+            if (image) {
+                image->setPosition({54.f, 48.f});
+                auto size = image->getContentSize();
+                if (size.width > 0.f && size.height > 0.f) {
+                    image->setScale(std::min(92.f / size.width, 46.f / size.height));
+                }
+                card->addChild(image);
+            }
         }
-        float spanX = std::max(1.f, maxX - minX);
-        float spanY = std::max(1.f, maxY - minY);
-        for (auto const& p : points) {
-            auto dot = CCLayerColor::create(ccc4(255, 213, 48, 255), 4.f, 4.f);
-            dot->setPosition({42.f + ((p.x - minX) / spanX) * 38.f, 3.f + ((p.y - minY) / spanY) * 34.f});
-            preview->addChild(dot);
+        if (item.thumbnailPath.empty()) {
+            auto placeholder = CCLabelBMFont::create("Preview unavailable", "chatFont.fnt");
+            placeholder->setScale(0.38f);
+            placeholder->setPosition({54.f, 48.f});
+            card->addChild(placeholder);
         }
 
         auto name = CCLabelBMFont::create(item.name.c_str(), "bigFont.fnt");
         name->setScale(0.38f);
         name->setPosition({54.f, 12.f});
         card->addChild(name);
-        auto count = CCLabelBMFont::create((std::to_string(points.size()) + " objects").c_str(), "chatFont.fnt");
+        auto count = CCLabelBMFont::create((std::to_string(std::count(item.objects.begin(), item.objects.end(), ';')) + " objects").c_str(), "chatFont.fnt");
         count->setScale(0.34f);
         count->setPosition({54.f, 5.f});
         card->addChild(count);
