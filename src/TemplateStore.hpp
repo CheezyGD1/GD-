@@ -1,0 +1,18 @@
+#pragma once
+
+#include <Geode/Geode.hpp>
+#include <string>
+#include <vector>
+
+namespace gdplus::templates {
+struct Item {
+    std::string name;
+    std::string objects;
+    float centerX = 0.f;
+    float centerY = 0.f;
+};
+
+std::vector<Item> load();
+bool saveSelection(EditorUI* ui, std::string& message);
+bool place(EditorUI* ui, Item const& item, std::string& message);
+} // namespace gdplus::templates
