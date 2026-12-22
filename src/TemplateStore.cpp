@@ -5,8 +5,10 @@
 #include <fmt/format.h>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <sstream>
 #include <utility>
+#include <chrono>
 
 using namespace geode::prelude;
 
@@ -29,7 +31,8 @@ std::string safeName(std::string value) {
     return value.empty() ? "Template" : value;
 }
 std::string encode(Item const& item) {
-    return safeName(item.name) + "^" + fmt::format("{:.3f},{:.3f}^{}", item.centerX, item.centerY, item.objects);
+    return safeName(item.name) + "^" +
+        fmt::format("{:.3f},{:.3f}^{}^{}", item.centerX, item.centerY, item.objects, item.thumbnailPath);
 }
 std::string shiftCoordinate(std::string value, int key, float offset) {
     auto marker = fmt::format(",{},", key);
@@ -48,6 +51,53 @@ std::string serializeObject(GameObject* obj, LevelEditorLayer* layer, float cx, 
     value = shiftCoordinate(std::move(value), 3, -cy);
     return value + ";";
 }
+
+// Capture the selected editor objects themselves into a small PNG. Positions and
+// scales are temporarily normalized for the off-screen render, then restored.
+std::string captureThumbnail(std::vector<GameObject*> const& objects, float cx, float cy,
+                             float minX, float maxX, float minY, float maxY) {
+    if (objects.empty()) return {};
+    auto render = CCRenderTexture::create(128, 64, kCCTexture2DPixelFormat_RGBA8888, 0);
+    if (!render) return {};
+
+    float spanX = std::max(1.f, maxX - minX);
+    float spanY = std::max(1.f, maxY - minY);
+    float fit = std::min(92.f / (spanX + 36.f), 42.f / (spanY + 36.f));
+    fit = std::clamp(fit, 0.08f, 1.0f);
+
+    struct OriginalTransform { GameObject* object; CCPoint position; float scaleX; float scaleY; };
+    std::vector<OriginalTransform> originals;
+    originals.reserve(objects.size());
+
+    render->beginWithClear(0.055f, 0.055f, 0.075f, 1.f);
+    for (auto obj : objects) {
+        if (!obj) continue;
+        auto pos = obj->getPosition();
+        originals.push_back({obj, pos, obj->getScaleX(), obj->getScaleY()});
+        obj->setPosition({
+            64.f + (pos.x - cx) * fit,
+            32.f + (pos.y - cy) * fit
+        });
+        obj->setScaleX(obj->getScaleX() * fit);
+        obj->setScaleY(obj->getScaleY() * fit);
+        obj->visit();
+    }
+    for (auto const& original : originals) {
+        original.object->setPosition(original.position);
+        original.object->setScaleX(original.scaleX);
+        original.object->setScaleY(original.scaleY);
+    }
+    render->end();
+
+    auto dir = Mod::get()->getSaveDir() / "template-thumbnails";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (ec) return {};
+    auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    auto path = dir / fmt::format("template-{}.png", stamp);
+    if (!render->saveToFile(path.string().c_str(), kCCImageFormatPNG)) return {};
+    return path.string();
+}
 } // namespace
 
 std::vector<Item> load() {
@@ -55,10 +105,16 @@ std::vector<Item> load() {
     auto raw = Mod::get()->getSavedValue<std::string>(kSaveKey, "");
     for (auto const& line : split(raw, '\n')) {
         auto halves = split(line, '^');
-        if (halves.size() != 3) continue;
+        if (halves.size() != 3 && halves.size() != 4) continue;
         auto center = split(halves[1], ',');
         if (center.size() != 2 || halves[2].empty()) continue;
-        items.push_back({halves[0], halves[2], number(center[0]), number(center[1])});
+        Item item;
+        item.name = halves[0];
+        item.centerX = number(center[0]);
+        item.centerY = number(center[1]);
+        item.objects = halves[2];
+        if (halves.size() == 4) item.thumbnailPath = halves[3];
+        items.push_back(std::move(item));
     }
     return items;
 }
@@ -71,7 +127,7 @@ bool saveSelection(EditorUI* ui, std::string& message) {
         return false;
     }
     std::vector<GameObject*> objects;
-    for (auto obj : CCArrayExt<GameObject*>(selected)) if (obj) objects.push_back(obj);\n    if (objects.empty() && ui->m_selectedObject) objects.push_back(ui->m_selectedObject);
+    for (auto obj : CCArrayExt<GameObject*>(selected)) if (obj) objects.push_back(obj);
     if (objects.empty()) { message = "No valid objects are selected."; return false; }
 
     auto first = objects.front()->getPosition();
@@ -86,12 +142,14 @@ bool saveSelection(EditorUI* ui, std::string& message) {
     item.centerY = (minY + maxY) * 0.5f;
     item.name = "Template " + std::to_string(load().size() + 1);
     for (auto obj : objects) item.objects += serializeObject(obj, ui->m_editorLayer, item.centerX, item.centerY);
+    item.thumbnailPath = captureThumbnail(objects, item.centerX, item.centerY, minX, maxX, minY, maxY);
 
     auto raw = Mod::get()->getSavedValue<std::string>(kSaveKey, "");
     if (!raw.empty()) raw += "\n";
     raw += encode(item);
     Mod::get()->setSavedValue<std::string>(kSaveKey, raw);
     message = fmt::format("Saved {} ({} objects).", item.name, objects.size());
+    if (item.thumbnailPath.empty()) message += " Preview capture was unavailable on this device.";
     return true;
 }
 
@@ -154,7 +212,7 @@ bool rename(size_t index, std::string const& name, std::string& message) {
     items[index].name = clean;
     std::string raw;
     for (auto const& item : items) {
-        if (!raw.empty()) raw += "\\n";
+        if (!raw.empty()) raw += "\n";
         raw += encode(item);
     }
     Mod::get()->setSavedValue<std::string>(kSaveKey, raw);
@@ -169,7 +227,7 @@ bool erase(size_t index, std::string& message) {
     items.erase(items.begin() + static_cast<std::ptrdiff_t>(index));
     std::string raw;
     for (auto const& item : items) {
-        if (!raw.empty()) raw += "\\n";
+        if (!raw.empty()) raw += "\n";
         raw += encode(item);
     }
     Mod::get()->setSavedValue<std::string>(kSaveKey, raw);
