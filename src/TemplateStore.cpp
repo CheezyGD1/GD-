@@ -24,21 +24,28 @@ float number(std::string const& value) {
     try { return std::stof(value); } catch (...) { return 0.f; }
 }
 std::string safeName(std::string value) {
-    for (auto& c : value) if (c == '^' || c == '\\n' || c == '\\r') c = ' ';
+    for (auto& ch : value) if (ch == '^' || ch == '\\n' || ch == '\\r') ch = ' ';
     return value.empty() ? "Template" : value;
 }
 std::string encode(Item const& item) {
     return safeName(item.name) + "^" + fmt::format("{:.3f},{:.3f}^{}", item.centerX, item.centerY, item.objects);
 }
-std::string serializeObject(GameObject* obj, float cx, float cy) {
-    auto p = obj->getPosition();
-    std::string out = fmt::format("1,{},2,{:.3f},3,{:.3f}", obj->m_objectID, p.x - cx, p.y - cy);
-    if (obj->m_isFlipX) out += ",4,1";
-    if (obj->m_isFlipY) out += ",5,1";
-    if (std::fabs(obj->getRotation()) > 0.001f) out += fmt::format(",6,{:.3f}", obj->getRotation());
-    if (std::fabs(obj->getScaleX() - 1.f) > 0.001f || std::fabs(obj->getScaleY() - 1.f) > 0.001f)
-        out += fmt::format(",128,{:.3f},129,{:.3f}", obj->getScaleX(), obj->getScaleY());
-    return out + ";";
+std::string shiftCoordinate(std::string value, int key, float offset) {
+    auto marker = fmt::format(",{},", key);
+    auto pos = value.find(marker);
+    if (pos == std::string::npos) return value;
+    auto begin = pos + marker.size();
+    auto finish = value.find(',', begin);
+    if (finish == std::string::npos) finish = value.size();
+    float original = number(value.substr(begin, finish - begin));
+    value.replace(begin, finish - begin, fmt::format("{:.3f}", original + offset));
+    return value;
+}
+std::string serializeObject(GameObject* obj, LevelEditorLayer* layer, float cx, float cy) {
+    auto value = obj->getSaveString(layer);
+    value = shiftCoordinate(std::move(value), 2, -cx);
+    value = shiftCoordinate(std::move(value), 3, -cy);
+    return value + ";";
 }
 } // namespace
 
@@ -63,7 +70,7 @@ bool saveSelection(EditorUI* ui, std::string& message) {
         return false;
     }
     std::vector<GameObject*> objects;
-    for (auto obj : CCArrayExt<GameObject*>(selected)) if (obj) objects.push_back(obj);
+    for (auto obj : CCArrayExt<GameObject*>(selected)) if (obj) objects.push_back(obj);\n    if (objects.empty() && ui->m_selectedObject) objects.push_back(ui->m_selectedObject);
     if (objects.empty()) { message = "No valid objects are selected."; return false; }
 
     auto first = objects.front()->getPosition();
@@ -77,7 +84,7 @@ bool saveSelection(EditorUI* ui, std::string& message) {
     item.centerX = (minX + maxX) * 0.5f;
     item.centerY = (minY + maxY) * 0.5f;
     item.name = "Template " + std::to_string(load().size() + 1);
-    for (auto obj : objects) item.objects += serializeObject(obj, item.centerX, item.centerY);
+    for (auto obj : objects) item.objects += serializeObject(obj, ui->m_editorLayer, item.centerX, item.centerY);
 
     auto raw = Mod::get()->getSavedValue<std::string>(kSaveKey, "");
     if (!raw.empty()) raw += "\\n";
