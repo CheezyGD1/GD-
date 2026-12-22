@@ -1,0 +1,158 @@
+import express from "express";
+import cors from "cors";
+import jwt from "jsonwebtoken";
+import pg from "pg";
+import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
+import { WebSocketServer } from "ws";
+
+const { Pool } = pg;
+const app = express();
+const server = createServer(app);
+const wss = new WebSocketServer({ noServer: true });
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 5 });
+const PORT = Number(process.env.PORT || 10000);
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!process.env.DATABASE_URL || !JWT_SECRET) throw new Error("DATABASE_URL and JWT_SECRET are required");
+
+app.use(cors({ origin: process.env.ALLOWED_ORIGIN?.split(",") || "*"}));
+app.use(express.json({ limit: "32kb" }));
+
+const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+function issueToken(player) {
+  return jwt.sign({ sub: player.id, name: player.display_name }, JWT_SECRET, { expiresIn: "30d", issuer: "gdplus" });
+}
+function auth(req, res, next) {
+  const token = (req.headers.authorization || "").replace(/^Bearer /i, "");
+  try { req.player = jwt.verify(token, JWT_SECRET, { issuer: "gdplus" }); next(); }
+  catch { res.status(401).json({ error: "Sign in to GD+ again." }); }
+}
+async function playerFrom(req) {
+  const result = await pool.query("SELECT id, display_name FROM players WHERE id=$1", [req.player.sub]);
+  return result.rows[0];
+}
+async function raceSnapshot(raceId) {
+  const result = await pool.query(`
+    SELECT r.id, r.status, r.host_id, r.level_id, r.level_name, r.max_players,
+      rp.player_id, p.display_name, rp.progress, rp.best_progress, rp.attempts,
+      rp.finish_place, rp.finished_at
+    FROM races r JOIN race_players rp ON rp.race_id=r.id
+    JOIN players p ON p.id=rp.player_id WHERE r.id=$1
+    ORDER BY rp.joined_at ASC`, [raceId]);
+  if (!result.rowCount) return null;
+  const first = result.rows[0];
+  return { id:first.id, status:first.status, hostId:first.host_id, levelId:first.level_id,
+    levelName:first.level_name, maxPlayers:first.max_players,
+    players:result.rows.map(x=>({id:x.player_id,name:x.display_name,progress:x.progress,
+      bestProgress:x.best_progress,attempts:x.attempts,place:x.finish_place,finished:!!x.finished_at})) };
+}
+function broadcast(raceId, event, data) {
+  const message = JSON.stringify({ event, data });
+  for (const client of wss.clients) if (client.readyState === 1 && client.raceId === raceId) client.send(message);
+}
+
+app.get("/healthz", (_req,res)=>res.json({ok:true,service:"gdplus-race",version:"0.1.0"}));
+app.post("/v1/session", asyncRoute(async(req,res)=>{
+  const name = String(req.body?.displayName || "Player").trim().replace(/[^\p{L}\p{N}_ -]/gu,"").slice(0,24) || "Player";
+  const requestedId = typeof req.body?.playerId === "string" && /^[0-9a-f-]{36}$/i.test(req.body.playerId) ? req.body.playerId : randomUUID();
+  const result = await pool.query(`INSERT INTO players(id,display_name) VALUES($1,$2)
+    ON CONFLICT(id) DO UPDATE SET display_name=EXCLUDED.display_name,last_seen_at=now()
+    RETURNING id,display_name`,[requestedId,name]);
+  res.json({ player:result.rows[0], token:issueToken(result.rows[0]) });
+}));
+app.get("/v1/me",auth,asyncRoute(async(req,res)=>res.json({player:await playerFrom(req)})));
+
+app.post("/v1/races",auth,asyncRoute(async(req,res)=>{
+  const player=await playerFrom(req); if(!player) return res.status(401).json({error:"Player not found"});
+  const id=randomUUID();
+  await pool.query("INSERT INTO races(id,status,host_id,max_players) VALUES($1,'waiting',$2,LEAST(8,GREATEST(2,$3)))",[id,player.id,Number(req.body?.maxPlayers)||8]);
+  await pool.query("INSERT INTO race_players(race_id,player_id) VALUES($1,$2)",[id,player.id]);
+  const race=await raceSnapshot(id); res.status(201).json({race});
+}));
+app.get("/v1/races/open",auth,asyncRoute(async(_req,res)=>{
+  const result=await pool.query(`SELECT r.id,r.level_name,r.level_id,r.max_players,count(rp.player_id)::int AS players
+    FROM races r JOIN race_players rp ON rp.race_id=r.id
+    WHERE r.status='waiting' GROUP BY r.id ORDER BY r.created_at DESC LIMIT 30`);
+  res.json({races:result.rows});
+}));
+app.post("/v1/races/quick-match",auth,asyncRoute(async(req,res)=>{
+  const player=await playerFrom(req); const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    let found=await client.query(`SELECT r.id FROM races r
+      WHERE r.status='waiting' AND r.level_id IS NOT DISTINCT FROM $1
+      AND (SELECT count(*) FROM race_players rp WHERE rp.race_id=r.id)<r.max_players
+      AND NOT EXISTS(SELECT 1 FROM race_players mine WHERE mine.race_id=r.id AND mine.player_id=$2)
+      ORDER BY r.created_at FOR UPDATE SKIP LOCKED LIMIT 1`,[req.body?.levelId ?? null,player.id]);
+    let raceId;
+    if(found.rowCount){raceId=found.rows[0].id;await client.query("INSERT INTO race_players(race_id,player_id) VALUES($1,$2)",[raceId,player.id]);}
+    else {raceId=randomUUID();await client.query("INSERT INTO races(id,status,host_id,level_id,level_name) VALUES($1,'waiting',$2,$3,$4)",[raceId,player.id,req.body?.levelId ?? null,String(req.body?.levelName||"Choose a level").slice(0,100)]);await client.query("INSERT INTO race_players(race_id,player_id) VALUES($1,$2)",[raceId,player.id]);}
+    await client.query("COMMIT");
+    const race=await raceSnapshot(raceId); broadcast(raceId,"race.updated",race); res.json({race});
+  } catch(e){await client.query("ROLLBACK");throw e;} finally{client.release();}
+}));
+app.post("/v1/races/:id/join",auth,asyncRoute(async(req,res)=>{
+  const player=await playerFrom(req);
+  const check=await pool.query("SELECT status,max_players,(SELECT count(*) FROM race_players WHERE race_id=races.id)::int AS count FROM races WHERE id=$1",[req.params.id]);
+  if(!check.rowCount||check.rows[0].status!=="waiting")return res.status(409).json({error:"Race is not accepting players"});
+  if(check.rows[0].count>=check.rows[0].max_players)return res.status(409).json({error:"Race is full"});
+  await pool.query("INSERT INTO race_players(race_id,player_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.params.id,player.id]);
+  const race=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.updated",race);res.json({race});
+}));
+app.patch("/v1/races/:id/level",auth,asyncRoute(async(req,res)=>{
+  const levelId=Number(req.body?.levelId);const levelName=String(req.body?.levelName||"").slice(0,100);
+  const result=await pool.query("UPDATE races SET level_id=$1,level_name=$2 WHERE id=$3 AND host_id=$4 AND status='waiting' RETURNING id",[Number.isSafeInteger(levelId)&&levelId>0?levelId:null,levelName,req.params.id,req.player.sub]);
+  if(!result.rowCount)return res.status(403).json({error:"Only the host can choose a level while the lobby is waiting"});
+  const race=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.updated",race);res.json({race});
+}));
+app.post("/v1/races/:id/start",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("UPDATE races SET status='racing',started_at=now() WHERE id=$1 AND host_id=$2 AND status='waiting' AND level_id IS NOT NULL AND (SELECT count(*) FROM race_players WHERE race_id=$1)>=2 RETURNING id",[req.params.id,req.player.sub]);
+  if(!result.rowCount)return res.status(409).json({error:"Need a selected level and at least two players; only the host can start"});
+  const race=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.started",race);res.json({race});
+}));
+app.post("/v1/races/:id/progress",auth,asyncRoute(async(req,res)=>{
+  const progress=Math.max(0,Math.min(100,Math.floor(Number(req.body?.progress)||0)));
+  const attempt=Boolean(req.body?.newAttempt);
+  const update=await pool.query(`UPDATE race_players rp SET progress=$1,best_progress=GREATEST(best_progress,$1),
+    attempts=attempts+CASE WHEN $2 THEN 1 ELSE 0 END
+    FROM races r WHERE rp.race_id=$3 AND rp.player_id=$4 AND r.id=rp.race_id AND r.status='racing'
+    RETURNING rp.player_id`,[progress,attempt,req.params.id,req.player.sub]);
+  if(!update.rowCount)return res.status(409).json({error:"You are not in an active race"});
+  const race=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.progress",race);res.json({race});
+}));
+app.post("/v1/races/:id/finish",auth,asyncRoute(async(req,res)=>{
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const race=await client.query("SELECT status FROM races WHERE id=$1 FOR UPDATE",[req.params.id]);
+    if(!race.rowCount||race.rows[0].status!=="racing"){await client.query("ROLLBACK");return res.status(409).json({error:"Race is not active"});}
+    const player=await client.query("UPDATE race_players SET progress=100,best_progress=100,finished_at=now() WHERE race_id=$1 AND player_id=$2 AND finished_at IS NULL RETURNING player_id",[req.params.id,req.player.sub]);
+    if(!player.rowCount){await client.query("ROLLBACK");return res.status(409).json({error:"Already finished or not in this race"});}
+    const winner=await client.query("SELECT winner_id FROM races WHERE id=$1",[req.params.id]);
+    const place=await client.query("SELECT count(*)::int+1 AS place FROM race_players WHERE race_id=$1 AND finished_at IS NOT NULL AND player_id<>$2",[req.params.id,req.player.sub]);
+    await client.query("UPDATE race_players SET finish_place=$3 WHERE race_id=$1 AND player_id=$2",[req.params.id,req.player.sub,place.rows[0].place]);
+    if(!winner.rows[0].winner_id)await client.query("UPDATE races SET winner_id=$2,status='finished',finished_at=now() WHERE id=$1",[req.params.id,req.player.sub]);
+    await client.query("COMMIT");
+    const snapshot=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.finished",snapshot);res.json({race:snapshot});
+  }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
+}));
+app.get("/v1/races/:id",auth,asyncRoute(async(req,res)=>{
+  const race=await raceSnapshot(req.params.id);if(!race)return res.status(404).json({error:"Race not found"});
+  if(!race.players.some(p=>p.id===req.player.sub))return res.status(403).json({error:"Join this race to view it"});
+  res.json({race});
+}));
+
+server.on("upgrade",(request,socket,head)=>{
+  const url=new URL(request.url,"http://localhost");const token=url.searchParams.get("token");const raceId=url.searchParams.get("raceId");
+  try{const player=jwt.verify(token,JWT_SECRET,{issuer:"gdplus"});request.player=player;request.raceId=raceId;wss.handleUpgrade(request,socket,head,ws=>wss.emit("connection",ws,request));}
+  catch{socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");socket.destroy();}
+});
+wss.on("connection",async(ws,request)=>{
+  const {player,raceId}=request;
+  const member=await pool.query("SELECT 1 FROM race_players WHERE race_id=$1 AND player_id=$2",[raceId,player.sub]);
+  if(!member.rowCount){ws.close(1008,"Join the race first");return;}
+  ws.raceId=raceId;ws.send(JSON.stringify({event:"race.snapshot",data:await raceSnapshot(raceId)}));
+  ws.on("message",raw=>{try{const msg=JSON.parse(raw.toString());if(msg.event==="ping")ws.send(JSON.stringify({event:"pong",data:{at:Date.now()}}));}catch{}});
+});
+app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:"GD+ service error"});});
+server.listen(PORT,()=>console.log(`GD+ Race API listening on ${PORT}`));
