@@ -143,7 +143,7 @@ class RacePopup : public Popup {
             auto playersNow = data["race"]["players"].asArray();
             size_t playerCount = playersNow ? playersNow.unwrap().size() : 0;
             if (m_roomInfo) {
-                m_roomInfo->setString(fmt::format("ROOM: {}\\nLEVEL: {}\\nPLAYERS: {}/8\\nSTATUS: {}",
+                m_roomInfo->setString(fmt::format("ROOM: {}\nLEVEL: {}\nPLAYERS: {}/8\nSTATUS: {}",
                     m_roomId.substr(0, 8), levelName ? levelName.unwrap() : "Not selected",
                     playerCount, raceStatus ? raceStatus.unwrap() : "waiting").c_str());
             }
