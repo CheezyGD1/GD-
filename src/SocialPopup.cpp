@@ -302,7 +302,7 @@ class SocialPopup : public Popup, public PartySocketDelegate {
         m_content->setScale(.34f);
         m_content->setAnchorPoint({0.f,1.f});
         m_content->setAlignment(kCCTextAlignmentLeft);
-        m_content->setWidth(370.f)
+        m_content->setWidth(370.f);
         m_mainLayer->addChildAtPosition(m_content, Anchor::Center, {-178.f,22.f});
         m_partyName=CCTextInputNode::create(125.f,22.f,"Party name","bigFont.fnt");
         m_mainLayer->addChildAtPosition(m_partyName,Anchor::Bottom,{-133.f,82.f});
