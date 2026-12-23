@@ -146,6 +146,16 @@ app.get("/v1/parties/me",auth,asyncRoute(async(req,res)=>{
     WHERE pm.player_id=$1 ORDER BY p.updated_at DESC`,[req.player.sub]);
   res.json({parties:result.rows});
 }));
+app.get("/v1/parties/:id/members",auth,asyncRoute(async(req,res)=>{
+  if(!await requirePartyMember(req.params.id,req.player.sub))return res.status(403).json({error:"Join the party to view its members."});
+  const result=await pool.query(`SELECT p.id,p.display_name AS name,pm.role,
+    (p.last_seen_at>now()-interval '90 seconds') AS online,
+    (pm.player_id=pt.owner_id) AS is_owner
+    FROM party_members pm JOIN players p ON p.id=pm.player_id
+    JOIN parties pt ON pt.id=pm.party_id
+    WHERE pm.party_id=$1 ORDER BY CASE pm.role WHEN 'owner' THEN 0 WHEN 'moderator' THEN 1 ELSE 2 END,pm.joined_at`,[req.params.id]);
+  res.json({members:result.rows});
+}));
 app.post("/v1/parties/:id/invites",auth,asyncRoute(async(req,res)=>{
   const member=await requirePartyMember(req.params.id,req.player.sub);
   if(!member||!["owner","moderator"].includes(member.role))return res.status(403).json({error:"Only party owners and moderators can invite."});
