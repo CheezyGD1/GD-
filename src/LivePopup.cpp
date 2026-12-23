@@ -77,6 +77,10 @@ class LivePopup : public Popup {
         m_activeRoom = id;
         send("POST", "/v1/live/sessions/" + id + "/join", LiveRequest::Join, "{}");
     }
+    void onView(CCObject*) {
+        if (m_activeRoom.empty()) { status("Create or join a live room first."); return; }
+        web::openLinkInBrowser(std::string(API) + "/live/" + m_activeRoom);
+    }
     void onEnd(CCObject*) {
         auto id = m_roomId ? std::string(m_roomId->getString()) : m_activeRoom;
         if (id.empty()) { status("Enter the room ID you host."); return; }
@@ -124,6 +128,7 @@ class LivePopup : public Popup {
                 auto id = room["id"].asString();
                 if (!id) { status("Room creation returned no ID."); return; }
                 m_activeRoom = id.unwrap();
+                Mod::get()->setSavedValue("gdplus-live-room-id", m_activeRoom);
                 if (m_roomId) m_roomId->setString(m_activeRoom.c_str());
                 status("Live room created. Room ID copied into the join field.");
                 refresh();
@@ -140,6 +145,7 @@ class LivePopup : public Popup {
             case LiveRequest::End:
                 status("Your live room has ended.");
                 m_activeRoom.clear();
+                Mod::get()->setSavedValue("gdplus-live-room-id", std::string());
                 refresh();
                 return;
             default: return;
@@ -149,6 +155,7 @@ class LivePopup : public Popup {
         if (!Popup::init(430.f, 360.f)) return false;
         setTitle("GD+ LIVE");
         m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
+        m_activeRoom = Mod::get()->getSavedValue<std::string>("gdplus-live-room-id", "");
         m_status = CCLabelBMFont::create("Loading GD+ Live...", "chatFont.fnt");
         m_status->setScale(.36f);
         m_mainLayer->addChildAtPosition(m_status, Anchor::Top, {0.f, -28.f});
@@ -173,7 +180,8 @@ class LivePopup : public Popup {
         add("Refresh", menu_selector(LivePopup::onRefresh), -125.f, 20.f);
         add("Create Live", menu_selector(LivePopup::onCreate), 0.f, 20.f);
         add("Join Room", menu_selector(LivePopup::onJoin), 125.f, 20.f);
-        add("End My Live", menu_selector(LivePopup::onEnd), 0.f, -12.f);
+        add("End My Live", menu_selector(LivePopup::onEnd), -95.f, -12.f);
+        add("Open Viewer", menu_selector(LivePopup::onView), 95.f, -12.f);
         m_listener.bind(this, &LivePopup::onTask);
         connect();
         return true;
