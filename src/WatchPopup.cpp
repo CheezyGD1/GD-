@@ -6,7 +6,7 @@ using namespace geode::prelude;
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class WatchRequest { None, Session, Feed, CreatePost, Like, Save, Comment };
+enum class WatchRequest { None, Session, Feed, CreatePost, Like, Save, Comment, Follow, Report };
 
 std::string escapeJson(std::string const& value) {
     std::string out;
@@ -27,6 +27,7 @@ class WatchPopup : public Popup {
     CCTextInputNode* m_comment = nullptr;
     std::string m_token;
     std::string m_firstPost;
+    std::string m_firstCreator;
     WatchRequest m_request = WatchRequest::None;
     bool m_pending = false;
 
@@ -73,6 +74,14 @@ class WatchPopup : public Popup {
         if (m_firstPost.empty()) { status("Refresh the feed first."); return; }
         send("POST", "/v1/watch/posts/" + m_firstPost + "/save", WatchRequest::Save, "{}");
     }
+    void onFollow(CCObject*) {
+        if(m_firstCreator.empty()){status("Refresh the feed first.");return;}
+        send("POST","/v1/creators/"+m_firstCreator+"/follow",WatchRequest::Follow,"{}");
+    }
+    void onReport(CCObject*) {
+        if(m_firstPost.empty()){status("Refresh the feed first.");return;}
+        send("POST","/v1/watch/posts/"+m_firstPost+"/report",WatchRequest::Report,R"({"reason":"Content review requested"})");
+    }
     void onComment(CCObject*) {
         auto body = m_comment ? std::string(m_comment->getString()) : "";
         if (m_firstPost.empty() || body.empty()) { status("Refresh the feed and enter a comment."); return; }
@@ -103,15 +112,18 @@ class WatchPopup : public Popup {
             case WatchRequest::Feed: {
                 auto posts = data["posts"].asArray();
                 m_firstPost.clear();
+                m_firstCreator.clear();
                 std::string output = "GD+ WATCH — LATEST VIDEOS\n\n";
                 if (posts) for (auto const& post : posts.unwrap()) {
                     auto id = post["id"].asString();
+                    auto creatorId = post["creator_id"].asString();
                     auto title = post["title"].asString();
                     auto creator = post["creator_name"].asString();
                     auto likes = post["likes"].asInt();
                     auto comments = post["comments"].asInt();
                     auto url = post["media_url"].asString();
                     if (m_firstPost.empty() && id) m_firstPost = id.unwrap();
+                    if (m_firstCreator.empty() && creatorId) m_firstCreator = creatorId.unwrap();
                     output += fmt::format("{}\nby {}  |  {} likes  |  {} comments\n",
                         title ? title.unwrap() : "Untitled",
                         creator ? creator.unwrap() : "Creator",
@@ -128,6 +140,8 @@ class WatchPopup : public Popup {
             case WatchRequest::Like: status("Liked the top video."); loadFeed(); return;
             case WatchRequest::Save: status("Saved the top video."); loadFeed(); return;
             case WatchRequest::Comment: status("Comment posted."); loadFeed(); return;
+            case WatchRequest::Follow: status("Following creator."); loadFeed(); return;
+            case WatchRequest::Report: status("Report submitted for review."); loadFeed(); return;
             default: return;
         }
     }
@@ -161,6 +175,8 @@ class WatchPopup : public Popup {
         add("Like Top", menu_selector(WatchPopup::onLike), 55.f, 20.f);
         add("Save Top", menu_selector(WatchPopup::onSave), 145.f, 20.f);
         add("Comment", menu_selector(WatchPopup::onComment), 0.f, -12.f);
+        add("Follow Creator", menu_selector(WatchPopup::onFollow), -85.f, -42.f);
+        add("Report", menu_selector(WatchPopup::onReport), 85.f, -42.f);
         m_listener.bind(this, &WatchPopup::onTask);
         connect();
         return true;
