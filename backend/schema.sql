@@ -226,3 +226,14 @@ CREATE TABLE IF NOT EXISTS creator_playlist_posts (
   PRIMARY KEY(playlist_id,post_id)
 );
 CREATE INDEX IF NOT EXISTS creator_playlist_posts_order_idx ON creator_playlist_posts(playlist_id,position,added_at);
+
+-- Persistent chat for editor collaboration rooms.
+
+CREATE TABLE IF NOT EXISTS editor_session_chat (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_id UUID NOT NULL REFERENCES editor_sessions(id) ON DELETE CASCADE,
+  player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  body VARCHAR(500) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS editor_session_chat_timeline_idx ON editor_session_chat(session_id,created_at DESC);
