@@ -5,7 +5,9 @@
 #include <Geode/utils/web.hpp>
 #include <Geode/cocos/extensions/network/WebSocket.h>
 #include <algorithm>
+#include <chrono>
 #include <optional>
+#include <unordered_map>
 
 using namespace geode::prelude;
 
@@ -42,6 +44,8 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
     int m_revision = 0;
     bool m_pending = false;
     bool m_ready = false;
+    std::unordered_map<std::string, CCLabelBMFont*> m_remoteCursors;
+    std::chrono::steady_clock::time_point m_lastCursorSent{};
     enum class Request { None, Snapshot, Post } m_request = Request::None;
 
     std::optional<std::string> capture() const {
@@ -102,6 +106,25 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
         }
         m_lastSnapshot = snapshot;
         m_revision = std::max(m_revision, revision);
+    }
+
+    void receiveCursor(matjson::Value const& payload) {
+        auto id=payload["playerId"].asString();
+        auto name=payload["name"].asString();
+        auto x=payload["x"].asDouble();
+        auto y=payload["y"].asDouble();
+        if(!id||!x||!y||!m_ui)return;
+        auto key=id.unwrap();
+        auto it=m_remoteCursors.find(key);
+        if(it==m_remoteCursors.end()){
+            auto label=CCLabelBMFont::create(fmt::format("◆ {}",name?name.unwrap():"Collaborator").c_str(),"chatFont.fnt");
+            if(!label)return;
+            label->setScale(.42f);
+            label->setAnchorPoint({0.f,0.f});
+            m_ui->addChild(label,999);
+            it=m_remoteCursors.emplace(key,label).first;
+        }
+        it->second->setPosition(m_ui->convertToNodeSpace({static_cast<float>(x.unwrap()),static_cast<float>(y.unwrap())}));
     }
 
     void tick(float) {
@@ -170,6 +193,14 @@ public:
         return true;
     }
 
+    void sendCursor(CCPoint point) {
+        if(!m_socket||m_socket->getReadyState()!=cocos2d::extension::WebSocket::State::OPEN)return;
+        auto now=std::chrono::steady_clock::now();
+        if(m_lastCursorSent.time_since_epoch().count()!=0&&now-m_lastCursorSent<std::chrono::milliseconds(50))return;
+        m_lastCursorSent=now;
+        m_socket->send(fmt::format(R"({{"event":"editor.cursor","data":{{"x":{:.2f},"y":{:.2f}}}}})",point.x,point.y));
+    }
+
     void onOpen(cocos2d::extension::WebSocket*) override {
         log::info("GD+ editor collaboration connected.");
     }
@@ -185,6 +216,12 @@ public:
             auto revision = data["data"]["revision"].asInt();
             if (revision) m_revision = std::max(m_revision, revision.unwrap());
             requestSnapshot();
+            return;
+        }
+        if(event.unwrap()=="editor.cursor"){receiveCursor(data["data"]);return;}
+        if(event.unwrap()=="editor.member.left"){
+            auto id=data["data"]["playerId"].asString();
+            if(id){auto it=m_remoteCursors.find(id.unwrap());if(it!=m_remoteCursors.end()){it->second->removeFromParent();m_remoteCursors.erase(it);}}
             return;
         }
         if (event.unwrap() != "editor.operation") return;
@@ -234,5 +271,15 @@ class $modify(GDPlusEditorSyncUI, EditorUI) {
             this->addChild(sync);
         }
         return true;
+    }
+    void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
+        EditorUI::ccTouchMoved(touch,event);
+        if(auto sync=this->getChildByID("gdplus-editor-sync"_spr))
+            static_cast<EditorSyncNode*>(sync)->sendCursor(touch->getLocation());
+    }
+    void ccTouchBegan(CCTouch* touch, CCEvent* event) override {
+        EditorUI::ccTouchBegan(touch,event);
+        if(auto sync=this->getChildByID("gdplus-editor-sync"_spr))
+            static_cast<EditorSyncNode*>(sync)->sendCursor(touch->getLocation());
     }
 };
