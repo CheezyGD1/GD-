@@ -47,6 +47,7 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
     std::unordered_map<std::string, CCLabelBMFont*> m_remoteCursors;
     std::unordered_map<std::string, std::vector<CCLabelBMFont*>> m_remoteSelections;
     std::chrono::steady_clock::time_point m_lastCursorSent{};
+    std::chrono::steady_clock::time_point m_lastSelectionSent{};
     enum class Request { None, Snapshot, Post } m_request = Request::None;
 
     std::optional<std::string> capture() const {
@@ -230,8 +231,8 @@ public:
     void sendSelection(CCPoint point, CCArray* selected) {
         if(!m_socket||m_socket->getReadyState()!=cocos2d::extension::WebSocket::State::OPEN)return;
         auto now=std::chrono::steady_clock::now();
-        if(m_lastCursorSent.time_since_epoch().count()!=0&&now-m_lastCursorSent<std::chrono::milliseconds(90))return;
-        m_lastCursorSent=now;
+        if(m_lastSelectionSent.time_since_epoch().count()!=0&&now-m_lastSelectionSent<std::chrono::milliseconds(90))return;
+        m_lastSelectionSent=now;
         std::string ids="[";
         if(selected)for(unsigned int i=0;i<selected->count()&&i<100;++i){
             auto object=static_cast<GameObject*>(selected->objectAtIndex(i));
@@ -272,7 +273,16 @@ public:
         if(event.unwrap()=="editor.selection"){receiveSelection(data["data"]);return;}
         if(event.unwrap()=="editor.member.left"){
             auto id=data["data"]["playerId"].asString();
-            if(id){auto it=m_remoteCursors.find(id.unwrap());if(it!=m_remoteCursors.end()){it->second->removeFromParent();m_remoteCursors.erase(it);}}
+            if(id){
+                auto key=id.unwrap();
+                auto it=m_remoteCursors.find(key);
+                if(it!=m_remoteCursors.end()){it->second->removeFromParent();m_remoteCursors.erase(it);}
+                auto selection=m_remoteSelections.find(key);
+                if(selection!=m_remoteSelections.end()){
+                    for(auto label:selection->second)if(label)label->removeFromParent();
+                    m_remoteSelections.erase(selection);
+                }
+            }
             return;
         }
         if (event.unwrap() != "editor.operation") return;
