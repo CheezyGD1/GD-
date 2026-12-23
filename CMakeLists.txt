@@ -26,10 +26,12 @@ endif()
 
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
 
-# main.cpp still exposes the Collab entry point in the hub. Provide a clear
-# iOS fallback because the WebSocket-based implementation is excluded above.
+# The current Geode SDK images lack libwebsockets on both supported targets.
+# Social and Race keep their HTTP refresh paths while native realtime transport
+# is integrated separately.
+target_compile_definitions(${PROJECT_NAME} PRIVATE GDPLUS_NO_WEBSOCKETS=1)
 if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    target_compile_definitions(${PROJECT_NAME} PRIVATE GDPLUS_IOS_NO_COLLAB=1 GDPLUS_IOS_UI=1)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE GDPLUS_IOS_UI=1)
 endif()
 
 setup_geode_mod(${PROJECT_NAME})

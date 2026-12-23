@@ -1,7 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/utils/web.hpp>
 #include <Geode/utils/async.hpp>
-#if !defined(GEODE_IS_IOS)
+#if !defined(GDPLUS_NO_WEBSOCKETS)
 #include <Geode/cocos/extensions/network/WebSocket.h>
 #endif
 #include <string>
@@ -9,7 +9,7 @@
 
 using namespace geode::prelude;
 
-#if defined(GEODE_IS_IOS)
+#if defined(GDPLUS_NO_WEBSOCKETS)
 class PartySocketDelegate {};
 #else
 using PartySocketDelegate = cocos2d::extension::WebSocket::Delegate;
@@ -31,7 +31,7 @@ std::string jsonEscape(std::string value) {
 
 class SocialPopup : public Popup, public PartySocketDelegate {
     async::TaskHolder<web::WebResponse> m_listener;
-#if !defined(GEODE_IS_IOS)
+#if !defined(GDPLUS_NO_WEBSOCKETS)
     cocos2d::extension::WebSocket* m_socket = nullptr;
 #endif
     CCLabelBMFont* m_status = nullptr;
@@ -75,7 +75,7 @@ class SocialPopup : public Popup, public PartySocketDelegate {
     void loadInvites() { send("GET", "/v1/party-invites", SocialRequest::Invites); }
     void loadNotifications() { send("GET", "/v1/notifications", SocialRequest::Notifications); }
     void connectPartySocket() {
-#if defined(GEODE_IS_IOS)
+#if defined(GDPLUS_NO_WEBSOCKETS)
         status("Party connected. Live chat updates are unavailable on this iOS SDK; chat refresh remains active.");
 #else
         if (m_partyId.empty() || m_token.empty()) return;
@@ -89,7 +89,7 @@ class SocialPopup : public Popup, public PartySocketDelegate {
         }
 #endif
     }
-#if !defined(GEODE_IS_IOS)
+#if !defined(GDPLUS_NO_WEBSOCKETS)
     void onOpen(cocos2d::extension::WebSocket*) override { status("Party realtime connection ready."); }
     void onMessage(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::Data const& message) override {
         if (!message.bytes || message.len <= 0) return;
@@ -111,7 +111,7 @@ class SocialPopup : public Popup, public PartySocketDelegate {
     }
 #endif
     ~SocialPopup() override {
-#if !defined(GEODE_IS_IOS)
+#if !defined(GDPLUS_NO_WEBSOCKETS)
         if (m_socket) { m_socket->close(); delete m_socket; m_socket = nullptr; }
 #endif
     }

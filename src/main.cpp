@@ -12,7 +12,7 @@ void showGDPlusCollabPopup();
 
 using namespace geode::prelude;
 
-#if defined(GDPLUS_IOS_NO_COLLAB)
+#if defined(GDPLUS_NO_WEBSOCKETS)
 void showGDPlusCollabPopup() {
     FLAlertLayer::create("Collaboration unavailable",
         "Live editor collaboration is not included in this iOS build yet.", "OK")->show();
@@ -61,7 +61,9 @@ class $modify(GDPlusMenuLayer, MenuLayer) {
 
         auto win = CCDirector::sharedDirector()->getWinSize();
         auto addCircle = [this](char const* frame, CCPoint pos, SEL_MenuHandler callback, char const* id) {
-            auto sprite = CircleButtonSprite::create(frame, CircleBaseColor::Green, CircleBaseSize::Small);
+            auto top = CCSprite::createWithSpriteFrameName(frame);
+            if (!top) return;
+            auto sprite = CircleButtonSprite::create(top, CircleBaseColor::Green, CircleBaseSize::Small);
             if (!sprite) return;
             auto item = CCMenuItemSpriteExtra::create(sprite, this, callback);
             if (!item) return;
