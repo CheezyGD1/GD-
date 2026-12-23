@@ -8,7 +8,8 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 
 ## GD+ Hub and social foundation
 - [x] Separate GD+, Friends, Social, and Race entry buttons on the Geometry Dash main menu.
-- [x] Native GD+ Hub popup navigation to Friends, Social, and Race.\n- [ ] Watch, Creator, and dedicated Notifications destinations in the hub.
+- [x] Native GD+ Hub popup navigation to Friends, Social, and Race.
+- [ ] Watch, Creator, and dedicated Notifications destinations in the hub.
 - [x] Native friend list with online/offline presence, incoming request accept/decline, shareable player IDs, display-name/ID friend requests, and remove-friend action.
 - [ ] Friend profiles, join-friend actions, playing presence, and privacy controls.
 - [x] Native party screen: create a party, invite by GD+ player ID, accept/decline incoming invites, leave a party, and send/read stored chat messages. Backend enforces owner/moderator invite permissions and an eight-member cap.
