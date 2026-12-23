@@ -48,6 +48,7 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
     std::unordered_map<std::string, std::vector<CCLabelBMFont*>> m_remoteSelections;
     std::chrono::steady_clock::time_point m_lastCursorSent{};
     std::chrono::steady_clock::time_point m_lastSelectionSent{};
+    std::chrono::steady_clock::time_point m_lastReconnectAttempt{};
     enum class Request { None, Snapshot, Post } m_request = Request::None;
 
     std::optional<std::string> capture() const {
@@ -162,7 +163,29 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
         }
     }
 
+    void connectSocket() {
+        if(m_session.empty()||m_token.empty())return;
+        if(m_socket){
+            auto state=m_socket->getReadyState();
+            if(state==cocos2d::extension::WebSocket::State::OPEN||state==cocos2d::extension::WebSocket::State::CONNECTING)return;
+            delete m_socket;
+            m_socket=nullptr;
+        }
+        m_socket=new cocos2d::extension::WebSocket();
+        auto url=std::string("wss://gdplus-race-api.onrender.com/?editorSessionId=")+m_session+"&token="+m_token;
+        if(!m_socket->init(*this,url)){
+            delete m_socket;m_socket=nullptr;
+            log::warn("GD+ editor collaboration reconnect failed.");
+        }
+    }
+
     void tick(float) {
+        auto now=std::chrono::steady_clock::now();
+        if((!m_socket||m_socket->getReadyState()==cocos2d::extension::WebSocket::State::CLOSED)
+            &&(m_lastReconnectAttempt.time_since_epoch().count()==0||now-m_lastReconnectAttempt>std::chrono::seconds(3))){
+            m_lastReconnectAttempt=now;
+            connectSocket();
+        }
         if (!m_ready || m_pending) return;
         auto current = capture();
         if (current && *current != m_lastSnapshot) postSnapshot(*current);
@@ -215,14 +238,7 @@ public:
 
         m_listener.bind(this, &EditorSyncNode::onTask);
         if (auto current = capture()) m_lastSnapshot = *current;
-        auto url = std::string("wss://gdplus-race-api.onrender.com/?editorSessionId=")
-            + m_session + "&token=" + m_token;
-        m_socket = new cocos2d::extension::WebSocket();
-        if (!m_socket->init(*this, url)) {
-            delete m_socket;
-            m_socket = nullptr;
-            log::warn("GD+ editor collaboration WebSocket could not connect.");
-        }
+        connectSocket();
         requestSnapshot();
         this->schedule(schedule_selector(EditorSyncNode::tick), 1.0f);
         return true;
@@ -254,6 +270,7 @@ public:
 
     void onOpen(cocos2d::extension::WebSocket*) override {
         log::info("GD+ editor collaboration connected.");
+        requestSnapshot();
     }
 
     void onMessage(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::Data const& message) override {
