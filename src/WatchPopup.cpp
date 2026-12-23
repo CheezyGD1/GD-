@@ -1,0 +1,180 @@
+#include <Geode/Geode.hpp>
+#include <Geode/utils/web.hpp>
+#include <string>
+
+using namespace geode::prelude;
+
+namespace {
+constexpr auto API = "https://gdplus-race-api.onrender.com";
+enum class WatchRequest { None, Session, Feed, CreatePost, Like, Save, Comment };
+
+std::string escapeJson(std::string const& value) {
+    std::string out;
+    for (char c : value) {
+        if (c == '\\' || c == '"') out += '\\';
+        if (c == '\n' || c == '\r') continue;
+        out += c;
+    }
+    return out;
+}
+
+class WatchPopup : public Popup {
+    EventListener<web::WebTask> m_listener;
+    CCLabelBMFont* m_status = nullptr;
+    CCLabelBMFont* m_feed = nullptr;
+    CCTextInputNode* m_title = nullptr;
+    CCTextInputNode* m_url = nullptr;
+    CCTextInputNode* m_comment = nullptr;
+    std::string m_token;
+    std::string m_firstPost;
+    WatchRequest m_request = WatchRequest::None;
+    bool m_pending = false;
+
+    void status(std::string const& value) {
+        if (m_status) m_status->setString(value.c_str());
+    }
+    void send(std::string const& method, std::string const& path, WatchRequest kind, std::string const& body = {}) {
+        if (m_pending) return;
+        m_pending = true;
+        m_request = kind;
+        web::WebRequest request;
+        request.header("Accept", "application/json");
+        if (!m_token.empty()) request.header("Authorization", "Bearer " + m_token);
+        if (method == "GET") m_listener.setFilter(request.get(std::string(API) + path));
+        else {
+            request.header("Content-Type", "application/json");
+            if (!body.empty()) request.bodyString(body);
+            m_listener.setFilter(request.send(method, std::string(API) + path));
+        }
+        status("Connecting to GD+ Watch...");
+    }
+    void connect() {
+        if (!m_token.empty()) { loadFeed(); return; }
+        send("POST", "/v1/session", WatchRequest::Session, R"({"displayName":"GD+ Player"})");
+    }
+    void loadFeed() { send("GET", "/v1/watch/feed", WatchRequest::Feed); }
+    void onRefresh(CCObject*) { loadFeed(); }
+    void onPost(CCObject*) {
+        auto title = m_title ? std::string(m_title->getString()) : "";
+        auto url = m_url ? std::string(m_url->getString()) : "";
+        if (title.size() < 2 || url.rfind("https://", 0) != 0) {
+            status("Add a title and an HTTPS video URL.");
+            return;
+        }
+        auto body = fmt::format(R"({{"title":"{}","mediaUrl":"{}","mediaType":"video"}})",
+            escapeJson(title), escapeJson(url));
+        send("POST", "/v1/watch/posts", WatchRequest::CreatePost, body);
+    }
+    void onLike(CCObject*) {
+        if (m_firstPost.empty()) { status("Refresh the feed first."); return; }
+        send("POST", "/v1/watch/posts/" + m_firstPost + "/like", WatchRequest::Like, "{}");
+    }
+    void onSave(CCObject*) {
+        if (m_firstPost.empty()) { status("Refresh the feed first."); return; }
+        send("POST", "/v1/watch/posts/" + m_firstPost + "/save", WatchRequest::Save, "{}");
+    }
+    void onComment(CCObject*) {
+        auto body = m_comment ? std::string(m_comment->getString()) : "";
+        if (m_firstPost.empty() || body.empty()) { status("Refresh the feed and enter a comment."); return; }
+        send("POST", "/v1/watch/posts/" + m_firstPost + "/comments", WatchRequest::Comment,
+            fmt::format(R"({{"body":"{}"}})", escapeJson(body)));
+    }
+    void onTask(web::WebTask::Event* event) {
+        m_pending = false;
+        if (event->isCancelled()) { status("Request cancelled."); return; }
+        auto response = event->getValue();
+        if (!response) { status("No server response."); return; }
+        if (!response->ok()) {
+            status(fmt::format("Watch service error ({})", response->code()));
+            return;
+        }
+        auto parsed = response->json();
+        if (!parsed) { status("Couldn't read Watch response."); return; }
+        auto data = parsed.unwrap();
+        switch (m_request) {
+            case WatchRequest::Session: {
+                auto token = data["token"].asString();
+                if (!token) { status("Could not create GD+ session."); return; }
+                m_token = token.unwrap();
+                Mod::get()->setSavedValue("gdplus-race-token", m_token);
+                loadFeed();
+                return;
+            }
+            case WatchRequest::Feed: {
+                auto posts = data["posts"].asArray();
+                m_firstPost.clear();
+                std::string output = "GD+ WATCH — LATEST VIDEOS\n\n";
+                if (posts) for (auto const& post : posts.unwrap()) {
+                    auto id = post["id"].asString();
+                    auto title = post["title"].asString();
+                    auto creator = post["creator_name"].asString();
+                    auto likes = post["likes"].asInt();
+                    auto comments = post["comments"].asInt();
+                    auto url = post["media_url"].asString();
+                    if (m_firstPost.empty() && id) m_firstPost = id.unwrap();
+                    output += fmt::format("{}\nby {}  |  {} likes  |  {} comments\n",
+                        title ? title.unwrap() : "Untitled",
+                        creator ? creator.unwrap() : "Creator",
+                        likes ? likes.unwrap() : 0, comments ? comments.unwrap() : 0);
+                    if (url) output += url.unwrap().substr(0, 75) + "\n";
+                    output += "\n";
+                }
+                if (!posts || posts.unwrap().empty()) output += "No videos yet. Post a public HTTPS video link to get started.\n";
+                if (m_feed) m_feed->setString(output.c_str());
+                status(fmt::format("{} video(s) loaded. Like/Save/Comment uses the first post.", posts ? posts.unwrap().size() : 0));
+                return;
+            }
+            case WatchRequest::CreatePost: status("Video link posted."); loadFeed(); return;
+            case WatchRequest::Like: status("Liked the top video."); loadFeed(); return;
+            case WatchRequest::Save: status("Saved the top video."); loadFeed(); return;
+            case WatchRequest::Comment: status("Comment posted."); loadFeed(); return;
+            default: return;
+        }
+    }
+    bool init() override {
+        if (!Popup::init(420.f, 360.f)) return false;
+        setTitle("GD+ WATCH");
+        m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
+        m_status = CCLabelBMFont::create("Loading Watch...", "chatFont.fnt");
+        m_status->setScale(.38f);
+        m_mainLayer->addChildAtPosition(m_status, Anchor::Top, {0.f, -30.f});
+        m_feed = CCLabelBMFont::create("Loading videos...", "chatFont.fnt");
+        m_feed->setScale(.34f);
+        m_feed->setAnchorPoint({0.f, 1.f});
+        m_feed->setAlignment(kCCTextAlignmentLeft);
+        m_feed->setDimensions({365.f, 155.f});
+        m_mainLayer->addChildAtPosition(m_feed, Anchor::Center, {-178.f, 34.f});
+        m_title = CCTextInputNode::create(155.f, 22.f, "Video title", "bigFont.fnt");
+        m_url = CCTextInputNode::create(230.f, 22.f, "HTTPS video URL", "bigFont.fnt");
+        m_comment = CCTextInputNode::create(230.f, 22.f, "Comment", "bigFont.fnt");
+        m_mainLayer->addChildAtPosition(m_title, Anchor::Bottom, {-112.f, 88.f});
+        m_mainLayer->addChildAtPosition(m_url, Anchor::Bottom, {95.f, 88.f});
+        m_mainLayer->addChildAtPosition(m_comment, Anchor::Bottom, {0.f, 55.f});
+        auto add = [this](char const* label, auto handler, float x, float y) {
+            auto item = CCMenuItemSpriteExtra::create(
+                ButtonSprite::create(label, "goldFont.fnt", "GJ_button_01.png", .52f),
+                this, handler);
+            m_buttonMenu->addChildAtPosition(item, Anchor::Bottom, {x, y});
+        };
+        add("Refresh", menu_selector(WatchPopup::onRefresh), -140.f, 20.f);
+        add("Post URL", menu_selector(WatchPopup::onPost), -45.f, 20.f);
+        add("Like Top", menu_selector(WatchPopup::onLike), 55.f, 20.f);
+        add("Save Top", menu_selector(WatchPopup::onSave), 145.f, 20.f);
+        add("Comment", menu_selector(WatchPopup::onComment), 0.f, -12.f);
+        m_listener.bind(this, &WatchPopup::onTask);
+        connect();
+        return true;
+    }
+public:
+    static WatchPopup* create() {
+        auto ret = new WatchPopup();
+        if (ret && ret->init()) { ret->autorelease(); return ret; }
+        CC_SAFE_DELETE(ret);
+        return nullptr;
+    }
+};
+}
+
+void showGDPlusWatchPopup() {
+    if (auto popup = WatchPopup::create()) popup->show();
+}
