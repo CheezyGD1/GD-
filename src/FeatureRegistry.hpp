@@ -19,15 +19,15 @@ struct FeatureInfo {
 };
 
 inline constexpr std::array<FeatureInfo, 9> FEATURES{{
-    {"GD+ Hub", FeatureStatus::InProgress, "Native hub popup navigates to Friends, Social, and Race; Watch and Creator sections remain unfinished."},
+    {"GD+ Hub", FeatureStatus::InProgress, "Native hub now opens Friends, Social, Race, Watch, and Editor Collab."},
     {"Friends", FeatureStatus::InProgress, "Native friend list, online presence, friend requests, and shareable GD+ IDs; search and profiles remain unfinished."},
     {"Parties", FeatureStatus::InProgress, "Native party screen supports creation, invite acceptance/decline, friend invites, leaving, stored text chat, a member roster, and owner controls to promote, demote, or remove members."},
     {"Party Voice", FeatureStatus::Planned, "Optional mobile voice with mute and permission controls."},
-    {"Race", FeatureStatus::InProgress, "Online rooms, quick match, lobby level selection, progress updates, finish order, race HUD, and authenticated personal race history/stats are implemented; launch synchronization and full lobby controls remain."},
-    {"Watch", FeatureStatus::Planned, "Creator videos, clips, playlists, and live streams."},
-    {"Editor Collab", FeatureStatus::Planned, "Shared editing sessions with roles and version history."},
+    {"Race", FeatureStatus::InProgress, "Online rooms, friend invitations, quick match, lobby level selection, progress updates, finish order, race HUD, and personal history/stats; automatic synchronized level launch and invite inbox UI remain unfinished."},
+    {"Watch", FeatureStatus::InProgress, "Native feed, HTTPS video-link posting, likes, comments, saves, creator follows, and report moderation API; direct uploads and in-app playback/transcoding remain."},
+    {"Editor Collab", FeatureStatus::InProgress, "Native session manager, friend invites, roles, and ordered revisioned operation API; live Geometry Dash object synchronization and editor hooks remain."},
     {"Deco Templates", FeatureStatus::InProgress, "Save selected objects, preview templates, and place them again."},
-    {"Notifications", FeatureStatus::InProgress, "Native inbox lists notifications and marks unread items as read; broader event coverage and preferences remain."}
+    {"Notifications", FeatureStatus::InProgress, "Native inbox plus race, creator, editor, and party event records; preferences and push delivery remain."}
 }};
 
 constexpr std::string_view statusLabel(FeatureStatus status) {
