@@ -45,7 +45,7 @@ class FriendsPopup : public Popup {
             send("POST", "/v1/session", FriendsRequest::Session, R"({"displayName":"GD+ Player"})");
             return;
         }
-        send("GET", "/v1/friends", FriendsRequest::List);
+        send("GET", "/v1/me", FriendsRequest::Me);
     }
 
     void onRefresh(CCObject*) { load(); }
@@ -87,6 +87,13 @@ class FriendsPopup : public Popup {
             m_token = token.unwrap();
             Mod::get()->setSavedValue("gdplus-race-token", m_token);
             load();
+            return;
+        }
+        if (m_request == FriendsRequest::Me) {
+            auto player = data["player"];
+            auto id = player["id"].asString();
+            if (id) m_playerId = id.unwrap();
+            send("GET", "/v1/friends", FriendsRequest::List);
             return;
         }
         if (m_request == FriendsRequest::List) {
