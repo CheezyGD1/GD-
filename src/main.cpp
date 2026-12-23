@@ -7,16 +7,17 @@ void showGDPlusRacePopup();
 void showGDPlusFriendsPopup();
 void showGDPlusSocialPopup();
 void showGDPlusWatchPopup();
+void showGDPlusLivePopup();
 void showGDPlusCollabPopup();
 
 using namespace geode::prelude;
 
 class GDPlusHubPopup : public Popup {
     bool init() override {
-        if (!Popup::init(450.f, 230.f)) return false;
+        if (!Popup::init(450.f, 270.f)) return false;
         setTitle("GD+ HUB");
         auto description = CCLabelBMFont::create(
-            "Your Geometry Dash social hub. More creator and media tabs are being built.",
+            "Your Geometry Dash social hub.",
             "chatFont.fnt"
         );
         description->setScale(.42f);
@@ -34,12 +35,15 @@ class GDPlusHubPopup : public Popup {
         add("Race", menu_selector(GDPlusHubPopup::onRace), 0.f);
         add("Watch", menu_selector(GDPlusHubPopup::onWatch), 80.f);
         add("Collab", menu_selector(GDPlusHubPopup::onCollab), 160.f);
+        auto live = CCMenuItemSpriteExtra::create(ButtonSprite::create("GD Live", "goldFont.fnt", "GJ_button_01.png", .65f), this, menu_selector(GDPlusHubPopup::onLive));
+        m_buttonMenu->addChildAtPosition(live, Anchor::Center, {0.f, -75.f});
         return true;
     }
     void onFriends(CCObject*) { showGDPlusFriendsPopup(); }
     void onSocial(CCObject*) { showGDPlusSocialPopup(); }
     void onRace(CCObject*) { showGDPlusRacePopup(); }
     void onWatch(CCObject*) { showGDPlusWatchPopup(); }
+    void onLive(CCObject*) { showGDPlusLivePopup(); }
     void onCollab(CCObject*) { showGDPlusCollabPopup(); }
 public:
     static GDPlusHubPopup* create() {
