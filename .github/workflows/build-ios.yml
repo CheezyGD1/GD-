@@ -22,3 +22,30 @@ jobs:
           sdk: latest
           target: ios
           upload: true
+
+      - name: Verify packaged iOS mod
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="$(find . -type f -name 'cheezy.gdplus.geode' -print -quit)"
+          test -n "$package" || { echo "::error::Geode package was not produced"; exit 1; }
+          tmp="$(mktemp -d)"
+          unzip -q "$package" -d "$tmp"
+          test -f "$tmp/mod.json" || { echo "::error::mod.json missing from package"; exit 1; }
+          python3 - "$tmp/mod.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              m = json.load(f)
+          assert m.get("id") == "cheezy.gdplus", f"unexpected mod id: {m.get('id')}"
+          assert m.get("geode") == "6.1.0", f"unexpected Geode minimum: {m.get('geode')}"
+          assert m.get("gd", {}).get("ios") == "2.2091", "iOS GD version missing or incorrect"
+          PY
+          binary="$tmp/cheezy.gdplus.ios.dylib"
+          test -s "$binary" || { echo "::error::Expected iOS binary missing from .geode"; exit 1; }
+          file "$binary"
+          file "$binary" | grep -q 'arm64' || { echo "::error::iOS binary is not ARM64"; exit 1; }
+          llvm-objdump --macho --private-headers "$binary" > "$tmp/macho.txt"
+          grep -q 'platform ios' "$tmp/macho.txt" || { echo "::error::Mach-O binary is not marked for iOS"; exit 1; }
+          grep -q 'minos 14.0' "$tmp/macho.txt" || { echo "::error::Unexpected iOS deployment target"; exit 1; }
+          echo "Verified package: $package"
+          echo "Verified binary: cheezy.gdplus.ios.dylib (ARM64, iOS, min iOS 14.0)"
