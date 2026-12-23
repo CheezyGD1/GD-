@@ -7,7 +7,7 @@ using namespace geode::prelude;
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class SocialRequest { None, Session, Me, Parties, Invites, Notifications, CreateParty, AcceptInvite, DeclineInvite, LeaveParty, InviteFriend, Messages, PartyMembers, SendMessage, ReadNotification };
+enum class SocialRequest { None, Session, Me, Parties, Invites, Notifications, CreateParty, AcceptInvite, DeclineInvite, LeaveParty, InviteFriend, Messages, PartyMembers, SendMessage, ReadNotification, PromoteMember, DemoteMember, KickMember };
 
 std::string jsonEscape(std::string value) {
     std::string out;
@@ -62,7 +62,10 @@ class SocialPopup : public Popup {
     void loadInvites() { send("GET", "/v1/party-invites", SocialRequest::Invites); }
     void loadNotifications() { send("GET", "/v1/notifications", SocialRequest::Notifications); }
     void loadMembers() {
-        if (m_partyId.empty()) { status("Create or join a party first."); return; }\n        send("GET", "/v1/parties/" + m_partyId + "/members", SocialRequest::PartyMembers);\n    }\n    void loadMessages() {
+        if (m_partyId.empty()) { status("Create or join a party first."); return; }
+        send("GET", "/v1/parties/" + m_partyId + "/members", SocialRequest::PartyMembers);
+    }
+    void loadMessages() {
         if (m_partyId.empty()) { status("Create or join a party to open chat."); return; }
         send("GET", "/v1/parties/" + m_partyId + "/messages", SocialRequest::Messages);
     }
@@ -86,6 +89,21 @@ class SocialPopup : public Popup {
         if (id.size() != 36) { status("Enter a friend's 36-character GD+ ID."); return; }
         send("POST", "/v1/parties/" + m_partyId + "/invites", SocialRequest::InviteFriend,
              "{\"playerId\":\"" + jsonEscape(id) + "\"}");
+    }
+    void onPromote(CCObject*) {
+        auto id=m_playerId ? std::string(m_playerId->getString()) : "";
+        if(m_partyId.empty() || id.size()!=36){status("Select a party and enter a member ID.");return;}
+        send("PATCH","/v1/parties/"+m_partyId+"/members/"+id+"/role",SocialRequest::PromoteMember,R"({"role":"moderator"})");
+    }
+    void onDemote(CCObject*) {
+        auto id=m_playerId ? std::string(m_playerId->getString()) : "";
+        if(m_partyId.empty() || id.size()!=36){status("Select a party and enter a member ID.");return;}
+        send("PATCH","/v1/parties/"+m_partyId+"/members/"+id+"/role",SocialRequest::DemoteMember,R"({"role":"member"})");
+    }
+    void onKick(CCObject*) {
+        auto id=m_playerId ? std::string(m_playerId->getString()) : "";
+        if(m_partyId.empty() || id.size()!=36){status("Select a party and enter a member ID.");return;}
+        send("DELETE","/v1/parties/"+m_partyId+"/members/"+id,SocialRequest::KickMember);
     }
     void onLeave(CCObject*) {
         if (m_partyId.empty()) { status("No party selected."); return; }
@@ -187,6 +205,9 @@ class SocialPopup : public Popup {
             case SocialRequest::DeclineInvite: status("Invite declined."); loadParties(); return;
             case SocialRequest::LeaveParty: status("Left party."); m_partyId.clear(); loadParties(); return;
             case SocialRequest::InviteFriend: status("Party invitation sent."); loadParties(); return;
+            case SocialRequest::PromoteMember: status("Member promoted to moderator."); loadMembers(); return;
+            case SocialRequest::DemoteMember: status("Moderator changed to member."); loadMembers(); return;
+            case SocialRequest::KickMember: status("Member removed from party."); loadMembers(); return;
             case SocialRequest::PartyMembers: {
                 auto members=data["members"].asArray();
                 std::string text="PARTY MEMBERS\n";
