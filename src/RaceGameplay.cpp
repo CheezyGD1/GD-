@@ -1,6 +1,9 @@
 #include <Geode/Geode.hpp>
 #include <Geode/utils/web.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/MenuLayer.hpp>
+#include <chrono>
+#include <cstdint>
 #include <string>
 #include <algorithm>
 #include <vector>
@@ -196,5 +199,121 @@ class $modify(GDPlusRacePlayLayer, PlayLayer) {
     void destroyPlayer(PlayerObject* player, GameObject* object) {
         PlayLayer::destroyPlayer(player, object);
         if (player == m_player1) m_fields->attemptPending = true;
+    }
+};
+
+#include <Geode/modify/MenuLayer.hpp>
+#include <cstdint>
+
+namespace {
+Ref<GJGameLevel> g_raceLaunchLevel;
+LevelDownloadDelegate* g_previousDownloadDelegate = nullptr;
+bool g_raceDownloadPending = false;
+bool g_raceLaunchRequested = false;
+
+class GDPlusRaceDownloadDelegate : public LevelDownloadDelegate {
+public:
+    void levelDownloadFinished(GJGameLevel* level) override {
+        if (level) g_raceLaunchLevel = level;
+        g_raceDownloadPending = false;
+        auto manager = GameLevelManager::sharedState();
+        if (manager->m_levelDownloadDelegate == this) {
+            manager->m_levelDownloadDelegate = g_previousDownloadDelegate;
+        }
+        g_previousDownloadDelegate = nullptr;
+    }
+    void levelDownloadFailed(int response) override {
+        log::warn("GD+ race level download failed: {}", response);
+        g_raceDownloadPending = false;
+        auto manager = GameLevelManager::sharedState();
+        if (manager->m_levelDownloadDelegate == this) {
+            manager->m_levelDownloadDelegate = g_previousDownloadDelegate;
+        }
+        g_previousDownloadDelegate = nullptr;
+    }
+};
+GDPlusRaceDownloadDelegate g_raceDownloadDelegate;
+}
+
+class $modify(GDPlusRaceMenuLayer, MenuLayer) {
+    struct Fields {
+        EventListener<web::WebTask> raceListener;
+        bool requestPending = false;
+        float pollElapsed = 0.f;
+        int64_t startAtMs = 0;
+        int levelId = 0;
+    };
+
+    bool init() {
+        if (!MenuLayer::init()) return false;
+        m_fields->raceListener.bind(this, &GDPlusRaceMenuLayer::onRaceSnapshot);
+        schedule(schedule_selector(GDPlusRaceMenuLayer::pollRace), 0.75f);
+        return true;
+    }
+
+    void pollRace(float) {
+        if (m_fields->requestPending || g_raceLaunchRequested) return;
+        auto token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
+        auto room = Mod::get()->getSavedValue<std::string>("gdplus-race-room", "");
+        if (token.empty() || room.empty()) return;
+
+        web::WebRequest request;
+        request.header("Accept", "application/json");
+        request.header("Authorization", "Bearer " + token);
+        m_fields->raceListener.setFilter(request.get(std::string(API) + "/v1/races/" + room));
+        m_fields->requestPending = true;
+    }
+
+    void onRaceSnapshot(web::WebTask::Event* event) {
+        m_fields->requestPending = false;
+        if (event->isCancelled()) return;
+        auto response = event->getValue();
+        if (!response || !response->ok()) return;
+        auto parsed = response->json();
+        if (!parsed) return;
+        auto race = parsed.unwrap()["race"];
+        auto status = race["status"].asString();
+        auto levelId = race["levelId"].asInt();
+        auto startAt = race["startAtMs"].asInt();
+        if (!levelId || !startAt || levelId.unwrap() <= 0 || startAt.unwrap() <= 0) return;
+        if (status && status.unwrap() != "waiting" && status.unwrap() != "racing") return;
+
+        m_fields->levelId = static_cast<int>(levelId.unwrap());
+        m_fields->startAtMs = static_cast<int64_t>(startAt.unwrap());
+        Mod::get()->setSavedValue("gdplus-race-level", m_fields->levelId);
+        Mod::get()->setSavedValue("gdplus-race-start-at-ms", m_fields->startAtMs);
+        if (status) Mod::get()->setSavedValue("gdplus-race-status", status.unwrap());
+
+        if (!g_raceLaunchLevel && !g_raceDownloadPending) {
+            auto cached = GameLevelManager::sharedState()->getSavedLevel(m_fields->levelId);
+            if (cached) {
+                g_raceLaunchLevel = cached;
+            } else {
+                auto manager = GameLevelManager::sharedState();
+                g_previousDownloadDelegate = manager->m_levelDownloadDelegate;
+                manager->m_levelDownloadDelegate = &g_raceDownloadDelegate;
+                g_raceDownloadPending = true;
+                manager->downloadLevel(m_fields->levelId, false, 0);
+            }
+        }
+        tryLaunchRace();
+    }
+
+    void tryLaunchRace() {
+        if (g_raceLaunchRequested || !g_raceLaunchLevel || m_fields->startAtMs <= 0) return;
+        auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        if (now < m_fields->startAtMs) return;
+        if (g_raceLaunchLevel->m_levelID != m_fields->levelId) return;
+
+        g_raceLaunchRequested = true;
+        Mod::get()->setSavedValue("gdplus-race-status", std::string("racing"));
+        auto scene = PlayLayer::scene(g_raceLaunchLevel, false);
+        if (!scene) {
+            g_raceLaunchRequested = false;
+            log::error("GD+ could not create the race level scene.");
+            return;
+        }
+        CCDirector::sharedDirector()->replaceScene(scene);
     }
 };
