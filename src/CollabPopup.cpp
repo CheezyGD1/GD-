@@ -1,5 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/cocos/extensions/network/WebSocket.h>
 #include <string>
 
 using namespace geode::prelude;
@@ -8,8 +9,9 @@ namespace {
 constexpr auto API="https://gdplus-race-api.onrender.com";
 enum class CollabRequest { None, Session, List, Create, Invite, Details, Operations, Close };
 
-class CollabPopup : public Popup {
+class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
     EventListener<web::WebTask> m_listener;
+    cocos2d::extension::WebSocket* m_socket=nullptr;
     CCLabelBMFont* m_status=nullptr;
     CCLabelBMFont* m_content=nullptr;
     CCTextInputNode* m_name=nullptr;
@@ -35,6 +37,25 @@ class CollabPopup : public Popup {
         if(m_token.empty())send("POST","/v1/session",CollabRequest::Session,R"({"displayName":"GD+ Player"})");
         else list();
     }
+    void connectSocket(){
+        if(m_sessionId.empty()||m_token.empty())return;
+        if(m_socket){m_socket->close();delete m_socket;m_socket=nullptr;}
+        auto url=std::string("wss://gdplus-race-api.onrender.com/?editorSessionId=")+m_sessionId+"&token="+m_token;
+        m_socket=new cocos2d::extension::WebSocket();
+        if(!m_socket->init(*this,url)){delete m_socket;m_socket=nullptr;status("Realtime sync unavailable; use Sync Log.");}
+    }
+    void onOpen(cocos2d::extension::WebSocket*) override {status("Realtime editor sync connected.");}
+    void onMessage(cocos2d::extension::WebSocket*,cocos2d::extension::WebSocket::Data const& message) override {
+        if(!message.bytes||message.len<=0)return;
+        auto parsed=matjson::parse(std::string(message.bytes,static_cast<size_t>(message.len)));if(!parsed)return;
+        auto data=parsed.unwrap();auto event=data["event"].asString();if(!event||event.unwrap()!="editor.operation")return;
+        auto payload=data["data"];auto revision=payload["revision"].asInt();
+        if(revision&&revision.unwrap()>m_revision)m_revision=revision.unwrap();
+        status(fmt::format("Live collaboration update received (revision {}).",m_revision));
+    }
+    void onClose(cocos2d::extension::WebSocket*) override {m_socket=nullptr;status("Realtime editor sync disconnected.");}
+    void onError(cocos2d::extension::WebSocket*,cocos2d::extension::WebSocket::ErrorCode) override {status("Realtime sync error; Sync Log remains available.");}
+    ~CollabPopup() override {if(m_socket){m_socket->close();delete m_socket;m_socket=nullptr;}}
     void list(){send("GET","/v1/editor/sessions",CollabRequest::List);}
     void onRefresh(CCObject*){list();}
     void onCreate(CCObject*){
@@ -93,12 +114,13 @@ class CollabPopup : public Popup {
             case CollabRequest::Create:{
                 auto session=data["session"];auto id=session["id"].asString();
                 if(id)m_sessionId=id.unwrap();
-                m_revision=0;status("Collaboration created. Invite a friend by GD+ ID.");list();return;
+                m_revision=0;status("Collaboration created. Invite a friend by GD+ ID.");connectSocket();list();return;
             }
             case CollabRequest::Invite:status("Friend added as an editor.");onDetails(nullptr);return;
             case CollabRequest::Details:{
                 auto session=data["session"];auto name=session["name"].asString();auto revision=session["revision"].asInt();
                 if(revision)m_revision=revision.unwrap();
+                connectSocket();
                 auto members=data["members"].asArray();
                 std::string output=fmt::format("SESSION: {}\nREVISION: {}\n\nMEMBERS\n",
                     name?name.unwrap():"Collaboration",m_revision);
