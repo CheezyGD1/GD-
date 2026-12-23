@@ -107,11 +107,8 @@ class FriendsPopup : public Popup {
         send("POST", "/v1/friends/requests/" + m_firstIncoming + "/decline", FriendsRequest::Decline, "{}");
     }
 
-    void onTask(web::WebTask::Event* event) {
+    void onTask(web::WebResponse response) {
         m_pending = false;
-        if (event->isCancelled()) { status("Request cancelled."); return; }
-        auto response = event->getValue();
-        if (!response) { status("No server response."); return; }
         if (!response.ok()) {
             status(fmt::format("Server error ({})", response.code()));
             return;
@@ -212,7 +209,7 @@ class FriendsPopup : public Popup {
         m_list->setScale(.36f);
         m_list->setAnchorPoint({0.f, 1.f});
         m_list->setAlignment(kCCTextAlignmentLeft);
-        m_list->setWidth(300.f, 125.f});
+        m_list->setWidth(300.f);
         m_mainLayer->addChildAtPosition(m_list, Anchor::Center, {-145.f, 8.f});
 
         m_friendId = CCTextInputNode::create(250.f, 30.f, "Friend name or GD+ ID", "bigFont.fnt");
