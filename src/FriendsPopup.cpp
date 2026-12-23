@@ -6,7 +6,7 @@ using namespace geode::prelude;
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class FriendsRequest { None, Session, Me, List, Add, Accept, Decline };
+enum class FriendsRequest { None, Session, Me, List, Search, Add, Accept, Decline };
 
 class FriendsPopup : public Popup {
     EventListener<web::WebTask> m_listener;
@@ -52,10 +52,21 @@ class FriendsPopup : public Popup {
 
     void onAdd(CCObject*) {
         if (!m_friendId) return;
-        std::string id = m_friendId->getString();
-        if (id.size() != 36) { status("Paste a friend's 36-character GD+ ID."); return; }
-        send("POST", "/v1/friends/requests", FriendsRequest::Add,
-            fmt::format(R"({{"playerId":"{}"}})", id));
+        std::string query = m_friendId->getString();
+        if (query.size() == 36) {
+            send("POST", "/v1/friends/requests", FriendsRequest::Add,
+                fmt::format(R"({{"playerId":"{}"}})", query));
+            return;
+        }
+        if (query.size() < 2) { status("Enter a display name or a GD+ ID."); return; }
+        std::string encoded;
+        for (char ch : query) {
+            if (ch == ' ') encoded += "%20";
+            else if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                     (ch >= '0' && ch <= '9') || ch == '-' || ch == '_') encoded += ch;
+            else { status("Use letters, numbers, spaces, - or _ for name search."); return; }
+        }
+        send("GET", "/v1/players/search?q=" + encoded, FriendsRequest::Search);
     }
 
     void onAccept(CCObject*) {
@@ -127,6 +138,17 @@ class FriendsPopup : public Popup {
                 friends ? friends.unwrap().size() : 0, incoming ? incoming.unwrap().size() : 0));
             return;
         }
+        if (m_request == FriendsRequest::Search) {
+            auto players = data["players"].asArray();
+            if (!players || players.unwrap().empty()) { status("No matching player found."); return; }
+            auto id = players.unwrap()[0]["id"].asString();
+            auto name = players.unwrap()[0]["name"].asString();
+            if (!id) { status("Search result did not include a player ID."); return; }
+            send("POST", "/v1/friends/requests", FriendsRequest::Add,
+                fmt::format(R"({{"playerId":"{}"}})", id.unwrap()));
+            status(fmt::format("Sending request to {}...", name ? name.unwrap() : "player"));
+            return;
+        }
         if (m_request == FriendsRequest::Add) status("Friend request sent. Refresh to see updates.");
         else if (m_request == FriendsRequest::Accept) { status("Friend request accepted."); load(); }
         else if (m_request == FriendsRequest::Decline) { status("Friend request declined."); load(); }
@@ -148,7 +170,7 @@ class FriendsPopup : public Popup {
         m_list->setDimensions({300.f, 125.f});
         m_mainLayer->addChildAtPosition(m_list, Anchor::Center, {-145.f, 8.f});
 
-        m_friendId = CCTextInputNode::create(250.f, 30.f, "Paste friend ID", "bigFont.fnt");
+        m_friendId = CCTextInputNode::create(250.f, 30.f, "Friend name or GD+ ID", "bigFont.fnt");
         m_mainLayer->addChildAtPosition(m_friendId, Anchor::Bottom, {0.f, 57.f});
 
         auto add = CCMenuItemSpriteExtra::create(
