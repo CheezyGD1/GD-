@@ -90,7 +90,7 @@ std::string captureThumbnail(std::vector<GameObject*> const& objects, float cx, 
     }
     render->end();
 
-    auto dir = (Mod::get()->getSaveDir() / "template-thumbnails").toStdPath().unwrapOrDefault();
+    std::filesystem::path dir = (Mod::get()->getSaveDir() / "template-thumbnails").string();
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     if (ec) return {};
