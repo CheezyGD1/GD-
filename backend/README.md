@@ -33,3 +33,16 @@ Run `npm install`, apply `schema.sql` to the GDPlus-Race database, set environme
 - `DELETE /v1/friends/:playerId` — remove a friend
 
 Online presence is based on authenticated API activity in the last 90 seconds. Run the updated `schema.sql` to add the friendship tables.
+
+## Parties, chat, and notifications API
+
+- `POST /v1/parties` — create a party with `{ "name": "..." }`
+- `GET /v1/parties/me` — list joined parties
+- `POST /v1/parties/:id/invites` — invite a player by `playerId`
+- `GET /v1/party-invites` — list incoming invites
+- `POST /v1/party-invites/:id/accept` or `/decline`
+- `POST /v1/parties/:id/leave` — leave; ownership passes to the earliest remaining member
+- `GET /v1/parties/:id/messages` and `POST /v1/parties/:id/messages` — member-only group chat
+- `GET /v1/notifications` and `PATCH /v1/notifications/:id/read` — inbox
+
+Apply the additive party and notification tables in `schema.sql` before using these routes.
