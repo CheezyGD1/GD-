@@ -731,6 +731,59 @@ app.post("/v1/live/sessions",auth,asyncRoute(async(req,res)=>{
   await pool.query("INSERT INTO live_sessions(id,host_id,party_id,title,playback_url) VALUES($1,$2,$3,$4,$5)",[id,req.player.sub,partyId,title,playbackUrl]);
   res.status(201).json({session:{id,title,status:"live",playbackUrl,transportConfigured:false}});
 }));
+
+app.get("/live/:id",(_req,res)=>{
+  res.type("html").send(\`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>GD+ Live</title><style>
+  *{box-sizing:border-box}body{margin:0;background:#101010;color:#fff;font:15px system-ui}main{max-width:1100px;margin:auto;padding:18px}
+  header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}h1{font-size:22px;margin:0;color:#ffd52a}
+  .stage{position:relative;background:#050505;border:1px solid #393939;border-radius:12px;overflow:hidden;aspect-ratio:16/9;display:grid;place-items:center}
+  video{width:100%;height:100%;object-fit:contain;background:#000}.empty{color:#aaa;text-align:center;padding:20px}
+  .hud{position:absolute;left:12px;top:12px;display:flex;gap:9px;align-items:center;background:#111d;padding:8px 12px;border-radius:9px}
+  .cube{width:28px;height:28px;background:#ffd52a;color:#111;display:grid;place-items:center;font-weight:900;border:3px solid #fff;border-radius:5px}
+  .stats{position:absolute;right:12px;top:12px;background:#111d;padding:8px 12px;border-radius:9px;font-weight:800}
+  .tap{position:absolute;width:26px;height:26px;border:3px solid #ffe04a;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 16px #ffd52a;pointer-events:none;animation:pop .5s ease-out forwards}
+  @keyframes pop{from{opacity:1;scale:.6}to{opacity:0;scale:1.8}}
+  .bar{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;color:#bbb}.pill{background:#222;padding:7px 10px;border-radius:8px}
+  </style></head><body><main><header><h1>GD+ LIVE</h1><span id="state">Connecting…</span></header>
+  <section class="stage" id="stage"><video id="video" controls playsinline autoplay></video><div class="empty" id="empty">Waiting for the host's gameplay video…</div>
+  <div class="hud"><div class="cube" id="icon">1</div><div><b id="player">Player</b><div id="device" style="font-size:12px;color:#bbb">Device unknown</div></div></div>
+  <div class="stats"><span id="cps">0</span> CPS</div></section>
+  <div class="bar"><span class="pill" id="room">Room: \${_req.params.id}</span><span class="pill" id="stream">Video: not connected</span></div></main>
+  <script>
+  const roomId=\${JSON.stringify(_req.params.id)};
+  const $=id=>document.getElementById(id);
+  let token="",socket=null;
+  async function start(){
+    try{
+      const session=await fetch("/v1/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({displayName:"GD+ Spectator"})}).then(r=>r.json());
+      token=session.token;
+      const rooms=await fetch("/v1/live/sessions",{headers:{Authorization:"Bearer "+token}}).then(r=>r.json());
+      const room=(rooms.sessions||[]).find(x=>x.id===roomId);
+      if(!room)throw new Error("This live room is no longer active.");
+      const joined=await fetch("/v1/live/sessions/"+encodeURIComponent(roomId)+"/join",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:"{}"}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error||"Could not join");return d});
+      if(joined.playbackUrl){$("video").src=joined.playbackUrl;$("empty").hidden=true;$("stream").textContent="Video source connected";$("video").play().catch(()=>{});}
+      else {$("empty").textContent="The room is live, but the host has not connected a video source yet.";}
+      const wsUrl=(location.protocol==="https:"?"wss://":"ws://")+location.host+"/?token="+encodeURIComponent(token)+"&liveSessionId="+encodeURIComponent(roomId);
+      socket=new WebSocket(wsUrl);
+      socket.onopen=()=>{$("state").textContent="Connected";};
+      socket.onclose=()=>{$("state").textContent="Disconnected";};
+      socket.onerror=()=>{$("state").textContent="Connection error";};
+      socket.onmessage=e=>{
+        let msg;try{msg=JSON.parse(e.data)}catch{return}
+        if(msg.event==="live.telemetry"){
+          const d=msg.data||{};$("player").textContent=d.name||"Player";$("device").textContent=d.device||"Device unknown";
+          $("icon").textContent=String(d.iconId??1);$("icon").title=d.iconType||"cube";$("cps").textContent=String(d.cps??0);
+          if(d.tap&&Number.isFinite(d.tap.x)&&Number.isFinite(d.tap.y)){
+            const stage=$("stage"),dot=document.createElement("i");dot.className="tap";dot.style.left=(d.tap.x*100)+"%";dot.style.top=(d.tap.y*100)+"%";stage.appendChild(dot);setTimeout(()=>dot.remove(),550);
+          }
+        }else if(msg.event==="live.ended"){$("state").textContent="Stream ended";}
+      };
+    }catch(e){$("state").textContent=e.message||"Unable to join";}
+  }
+  start();
+  </script></body></html>\`);
+});
+
 app.get("/v1/live/capabilities",auth,(_req,res)=>res.json({rooms:true,signaling:true,videoTransport:false,nativeCapture:"not-available-in-geode-mod"}));
 app.get("/v1/live/sessions",auth,asyncRoute(async(_req,res)=>{
   const result=await pool.query("SELECT s.id,s.title,s.host_id,p.display_name AS host_name,s.party_id,s.playback_url,s.created_at,(SELECT count(*)::int FROM live_viewers v WHERE v.session_id=s.id) AS viewers FROM live_sessions s JOIN players p ON p.id=s.host_id WHERE s.status='live' ORDER BY s.created_at DESC LIMIT 50");
@@ -782,7 +835,7 @@ wss.on("connection",async(ws,request)=>{
       const live=await pool.query("SELECT id,host_id,party_id,title,status FROM live_sessions WHERE id=$1",[liveSessionId]);
       if(!live.rowCount||live.rows[0].status!=="live"){ws.close(1008,"Live session has ended");return;}
       const session=live.rows[0];
-      if(session.party_id&&!await requirePartyMember(liveSessionId,player.sub)){ws.close(1008,"This stream is private");return;}
+      if(session.party_id&&!await requirePartyMember(session.party_id,player.sub)){ws.close(1008,"This stream is private");return;}
       ws.liveSessionId=liveSessionId;
       ws.liveRole=session.host_id===player.sub?"host":"viewer";
       ws.send(JSON.stringify({event:"live.ready",data:{sessionId:liveSessionId,title:session.title,role:ws.liveRole}}));
