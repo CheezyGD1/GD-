@@ -116,31 +116,36 @@ class DecoTemplatesPopup : public Popup {
         m_nameInput->setPosition({-68.f, 23.f});
         m_mainLayer->addChildAtPosition(m_nameInput, Anchor::Bottom, {-66.f, 22.f});
 
+        auto exportButton = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Export", "goldFont.fnt", "GJ_button_02.png", 0.48f),
+            this, menu_selector(DecoTemplatesPopup::onExport)
+        );
         auto upload = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Upload", "goldFont.fnt", "GJ_button_01.png", 0.56f),
+            ButtonSprite::create("Upload", "goldFont.fnt", "GJ_button_01.png", 0.48f),
             this, menu_selector(DecoTemplatesPopup::onUpload)
         );
         auto add = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("+ Save", "goldFont.fnt", "GJ_button_01.png", 0.56f),
+            ButtonSprite::create("+ Save", "goldFont.fnt", "GJ_button_01.png", 0.48f),
             this, menu_selector(DecoTemplatesPopup::onAdd)
         );
         auto place = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Place", "goldFont.fnt", "GJ_button_02.png", 0.56f),
+            ButtonSprite::create("Place", "goldFont.fnt", "GJ_button_02.png", 0.48f),
             this, menu_selector(DecoTemplatesPopup::onPlace)
         );
         auto rename = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Rename", "goldFont.fnt", "GJ_button_02.png", 0.56f),
+            ButtonSprite::create("Rename", "goldFont.fnt", "GJ_button_02.png", 0.48f),
             this, menu_selector(DecoTemplatesPopup::onRename)
         );
         auto remove = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Delete", "goldFont.fnt", "GJ_button_06.png", 0.56f),
+            ButtonSprite::create("Delete", "goldFont.fnt", "GJ_button_06.png", 0.48f),
             this, menu_selector(DecoTemplatesPopup::onDelete)
         );
-        m_buttonMenu->addChildAtPosition(upload, Anchor::Bottom, {-165.f, 0.f});
-        m_buttonMenu->addChildAtPosition(add, Anchor::Bottom, {-82.f, 0.f});
-        m_buttonMenu->addChildAtPosition(place, Anchor::Bottom, {0.f, 0.f});
-        m_buttonMenu->addChildAtPosition(rename, Anchor::Bottom, {82.f, 0.f});
-        m_buttonMenu->addChildAtPosition(remove, Anchor::Bottom, {165.f, 0.f});
+        m_buttonMenu->addChildAtPosition(upload, Anchor::Bottom, {-170.f, 0.f});
+        m_buttonMenu->addChildAtPosition(add, Anchor::Bottom, {-102.f, 0.f});
+        m_buttonMenu->addChildAtPosition(place, Anchor::Bottom, {-34.f, 0.f});
+        m_buttonMenu->addChildAtPosition(exportButton, Anchor::Bottom, {34.f, 0.f});
+        m_buttonMenu->addChildAtPosition(rename, Anchor::Bottom, {102.f, 0.f});
+        m_buttonMenu->addChildAtPosition(remove, Anchor::Bottom, {170.f, 0.f});
     }
 
     bool init(EditorUI* ui) {
@@ -161,6 +166,31 @@ class DecoTemplatesPopup : public Popup {
         if (m_page + 1 >= pages) return;
         ++m_page;
         refresh();
+    }
+
+    void onExport(CCObject*) {
+        if (m_selected < 0 || static_cast<size_t>(m_selected) >= m_items.size()) {
+            FLAlertLayer::create("Export Template", "Select a template first.", "OK")->show();
+            return;
+        }
+        file::FilePickOptions options;
+        options.filters.push_back({"GD+ Template", {"gdpt"}});
+        Ref<DecoTemplatesPopup> self(this);
+        auto index = static_cast<size_t>(m_selected);
+        async::spawn(file::pick(file::PickMode::SaveFile, std::move(options)),
+            [self, index](file::PickResult result) {
+                if (!self) return;
+                if (!result) {
+                    Notification::create("Could not open the file picker.", NotificationIcon::Warning)->show();
+                    return;
+                }
+                auto picked = result.unwrap();
+                if (!picked) return;
+                std::string message;
+                bool ok = gdplus::templates::exportFile(index, *picked, message);
+                Notification::create(message, ok ? NotificationIcon::Success : NotificationIcon::Warning)->show();
+            }
+        );
     }
 
     void onUpload(CCObject*) {
