@@ -733,7 +733,7 @@ app.post("/v1/live/sessions",auth,asyncRoute(async(req,res)=>{
 }));
 
 app.get("/live/:id",(_req,res)=>{
-  res.type("html").send(\`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>GD+ Live</title><style>
+  res.type("html").send(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>GD+ Live</title><style>
   *{box-sizing:border-box}body{margin:0;background:#101010;color:#fff;font:15px system-ui}main{max-width:1100px;margin:auto;padding:18px}
   header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}h1{font-size:22px;margin:0;color:#ffd52a}
   .stage{position:relative;background:#050505;border:1px solid #393939;border-radius:12px;overflow:hidden;aspect-ratio:16/9;display:grid;place-items:center}
@@ -748,9 +748,9 @@ app.get("/live/:id",(_req,res)=>{
   <section class="stage" id="stage"><video id="video" controls playsinline autoplay></video><div class="empty" id="empty">Waiting for the host's gameplay video…</div>
   <div class="hud"><div class="cube" id="icon">1</div><div><b id="player">Player</b><div id="device" style="font-size:12px;color:#bbb">Device unknown</div></div></div>
   <div class="stats"><span id="cps">0</span> CPS</div></section>
-  <div class="bar"><span class="pill" id="room">Room: \${_req.params.id}</span><span class="pill" id="stream">Video: not connected</span></div></main>
+  <div class="bar"><span class="pill" id="room">Room: ${_req.params.id}</span><span class="pill" id="stream">Video: not connected</span></div></main>
   <script>
-  const roomId=\${JSON.stringify(_req.params.id)};
+  const roomId=${JSON.stringify(_req.params.id)};
   const $=id=>document.getElementById(id);
   let token="",socket=null;
   async function start(){
@@ -781,7 +781,7 @@ app.get("/live/:id",(_req,res)=>{
     }catch(e){$("state").textContent=e.message||"Unable to join";}
   }
   start();
-  </script></body></html>\`);
+  </script></body></html>`);
 });
 
 app.get("/v1/live/capabilities",auth,(_req,res)=>res.json({rooms:true,signaling:true,videoTransport:false,nativeCapture:"not-available-in-geode-mod"}));
@@ -795,6 +795,28 @@ app.post("/v1/live/sessions/:id/join",auth,asyncRoute(async(req,res)=>{
   if(session.rows[0].party_id&&!await requirePartyMember(session.rows[0].party_id,req.player.sub))return res.status(403).json({error:"This party stream is private."});
   await pool.query("INSERT INTO live_viewers(session_id,player_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.params.id,req.player.sub]);
   res.json({ok:true,playbackUrl:session.rows[0].playback_url,transportConfigured:false,signalingConfigured:true});
+}));
+app.post("/v1/live/sessions/:id/telemetry",auth,asyncRoute(async(req,res)=>{
+  const session=await pool.query("SELECT id,host_id,status FROM live_sessions WHERE id=$1",[req.params.id]);
+  if(!session.rowCount||session.rows[0].status!=="live")return res.status(404).json({error:"Live session is not active."});
+  if(session.rows[0].host_id!==req.player.sub)return res.status(403).json({error:"Only the stream host can send telemetry."});
+  const device=String(req.body?.device||"Unknown device").slice(0,32);
+  const iconType=String(req.body?.iconType||"cube").slice(0,16);
+  const iconId=Math.max(0,Math.min(999,Number(req.body?.iconId)||0));
+  const tap=req.body?.tap&&typeof req.body.tap==="object"?req.body.tap:null;
+  const key=req.params.id+":"+req.player.sub,now=Date.now();
+  const times=(liveHttpTapTimes.get(key)||[]).filter(t=>now-t<1000);
+  let tapData=null;
+  if(tap){
+    const x=Number(tap.x),y=Number(tap.y);
+    if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1||y<0||y>1)return res.status(400).json({error:"Tap coordinates must be normalized from 0 to 1."});
+    if(times.length>=30)return res.status(429).json({error:"Telemetry rate limit reached."});
+    times.push(now);tapData={x,y,at:now};
+  }
+  liveHttpTapTimes.set(key,times);
+  const payload={playerId:req.player.sub,name:req.player.name,device,iconType,iconId,cps:times.length,tap:tapData};
+  broadcastLive(req.params.id,"live.telemetry",payload);
+  res.json({ok:true,cps:times.length});
 }));
 app.post("/v1/live/sessions/:id/end",auth,asyncRoute(async(req,res)=>{
   const result=await pool.query("UPDATE live_sessions SET status='ended',ended_at=now() WHERE id=$1 AND host_id=$2 AND status='live' RETURNING id",[req.params.id,req.player.sub]);
