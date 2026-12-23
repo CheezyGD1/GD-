@@ -45,6 +45,7 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
     bool m_pending = false;
     bool m_ready = false;
     std::unordered_map<std::string, CCLabelBMFont*> m_remoteCursors;
+    std::unordered_map<std::string, std::vector<CCLabelBMFont*>> m_remoteSelections;
     std::chrono::steady_clock::time_point m_lastCursorSent{};
     enum class Request { None, Snapshot, Post } m_request = Request::None;
 
@@ -127,6 +128,39 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
         it->second->setPosition(m_ui->convertToNodeSpace({static_cast<float>(x.unwrap()),static_cast<float>(y.unwrap())}));
     }
 
+    void receiveSelection(matjson::Value const& payload) {
+        auto id=payload["playerId"].asString();
+        auto name=payload["name"].asString();
+        auto ids=payload["objectIds"].asArray();
+        if(!id||!ids||!m_ui||!m_ui->m_editorLayer)return;
+        auto key=id.unwrap();
+        auto previous=m_remoteSelections.find(key);
+        if(previous!=m_remoteSelections.end()){
+            for(auto label:previous->second)if(label)label->removeFromParent();
+            previous->second.clear();
+        }
+        auto& labels=m_remoteSelections[key];
+        auto layer=m_ui->m_editorLayer;
+        for(auto const& rawId:ids.unwrap()){
+            auto textId=rawId.asString();
+            if(!textId)continue;
+            int uniqueId=0;
+            try{uniqueId=std::stoi(textId.unwrap());}catch(...){continue;}
+            for(auto object:layer->m_objectVector){
+                if(!object||object->m_uniqueID!=uniqueId)continue;
+                auto label=CCLabelBMFont::create(fmt::format("◆ {}",name?name.unwrap():"Editor").c_str(),"chatFont.fnt");
+                if(!label)break;
+                label->setScale(.34f);
+                label->setAnchorPoint({0.5f,0.f});
+                auto world=layer->m_objectLayer->convertToWorldSpace(object->getPosition());
+                label->setPosition(m_ui->convertToNodeSpace(world)+CCPoint{0.f,10.f});
+                m_ui->addChild(label,998);
+                labels.push_back(label);
+                break;
+            }
+        }
+    }
+
     void tick(float) {
         if (!m_ready || m_pending) return;
         auto current = capture();
@@ -193,6 +227,22 @@ public:
         return true;
     }
 
+    void sendSelection(CCPoint point, CCArray* selected) {
+        if(!m_socket||m_socket->getReadyState()!=cocos2d::extension::WebSocket::State::OPEN)return;
+        auto now=std::chrono::steady_clock::now();
+        if(m_lastCursorSent.time_since_epoch().count()!=0&&now-m_lastCursorSent<std::chrono::milliseconds(90))return;
+        m_lastCursorSent=now;
+        std::string ids="[";
+        if(selected)for(unsigned int i=0;i<selected->count()&&i<100;++i){
+            auto object=static_cast<GameObject*>(selected->objectAtIndex(i));
+            if(!object)continue;
+            if(ids.size()>1)ids+=",";
+            ids+=fmt::format("\\"{}\\"",object->m_uniqueID);
+        }
+        ids+="]";
+        m_socket->send(fmt::format(R"({{"event":"editor.selection","data":{{"x":{:.2f},"y":{:.2f},"objectIds":{}}}}})",point.x,point.y,ids));
+    }
+
     void sendCursor(CCPoint point) {
         if(!m_socket||m_socket->getReadyState()!=cocos2d::extension::WebSocket::State::OPEN)return;
         auto now=std::chrono::steady_clock::now();
@@ -219,6 +269,7 @@ public:
             return;
         }
         if(event.unwrap()=="editor.cursor"){receiveCursor(data["data"]);return;}
+        if(event.unwrap()=="editor.selection"){receiveSelection(data["data"]);return;}
         if(event.unwrap()=="editor.member.left"){
             auto id=data["data"]["playerId"].asString();
             if(id){auto it=m_remoteCursors.find(id.unwrap());if(it!=m_remoteCursors.end()){it->second->removeFromParent();m_remoteCursors.erase(it);}}
@@ -274,8 +325,11 @@ class $modify(GDPlusEditorSyncUI, EditorUI) {
     }
     void ccTouchMoved(CCTouch* touch, CCEvent* event) override {
         EditorUI::ccTouchMoved(touch,event);
-        if(auto sync=this->getChildByID("gdplus-editor-sync"_spr))
-            static_cast<EditorSyncNode*>(sync)->sendCursor(touch->getLocation());
+        if(auto sync=this->getChildByID("gdplus-editor-sync"_spr)){
+            auto node=static_cast<EditorSyncNode*>(sync);
+            node->sendCursor(touch->getLocation());
+            node->sendSelection(touch->getLocation(),this->getSelectedObjects());
+        }
     }
     void ccTouchBegan(CCTouch* touch, CCEvent* event) override {
         EditorUI::ccTouchBegan(touch,event);
