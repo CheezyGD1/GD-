@@ -46,3 +46,9 @@ Online presence is based on authenticated API activity in the last 90 seconds. R
 - `GET /v1/notifications` and `PATCH /v1/notifications/:id/read` — inbox
 
 Apply the additive party and notification tables in `schema.sql` before using these routes.
+
+
+### Party moderation
+- `PATCH /v1/parties/:id/members/:playerId/role` — owner-only; accepts `{"role":"moderator"}` or `{"role":"member"}`.
+- `DELETE /v1/parties/:id/members/:playerId` — owner can remove any non-owner; moderators can remove regular members only.
+- Ownership is transferred in both the membership row and party record when the owner leaves.
