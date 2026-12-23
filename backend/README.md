@@ -52,3 +52,7 @@ Apply the additive party and notification tables in `schema.sql` before using th
 - `PATCH /v1/parties/:id/members/:playerId/role` — owner-only; accepts `{"role":"moderator"}` or `{"role":"member"}`.
 - `DELETE /v1/parties/:id/members/:playerId` — owner can remove any non-owner; moderators can remove regular members only.
 - Ownership is transferred in both the membership row and party record when the owner leaves.
+
+
+### Race history
+- `GET /v1/races/history` — authenticated player's completed race history (latest 25) and aggregate races, wins, finishes, average attempts, and best progress.
