@@ -24,8 +24,11 @@ function issueToken(player) {
 }
 function auth(req, res, next) {
   const token = (req.headers.authorization || "").replace(/^Bearer /i, "");
-  try { req.player = jwt.verify(token, JWT_SECRET, { issuer: "gdplus" }); next(); }
-  catch { res.status(401).json({ error: "Sign in to GD+ again." }); }
+  try {
+    req.player = jwt.verify(token, JWT_SECRET, { issuer: "gdplus" });
+    pool.query("UPDATE players SET last_seen_at=now() WHERE id=$1", [req.player.sub]).catch(err => console.error("presence update failed", err));
+    next();
+  } catch { res.status(401).json({ error: "Sign in to GD+ again." }); }
 }
 async function playerFrom(req) {
   const result = await pool.query("SELECT id, display_name FROM players WHERE id=$1", [req.player.sub]);
@@ -61,6 +64,66 @@ app.post("/v1/session", asyncRoute(async(req,res)=>{
   res.json({ player:result.rows[0], token:issueToken(result.rows[0]) });
 }));
 app.get("/v1/me",auth,asyncRoute(async(req,res)=>res.json({player:await playerFrom(req)})));
+app.get("/v1/players/search",auth,asyncRoute(async(req,res)=>{
+  const query=String(req.query.q||"").trim().slice(0,24);
+  if(query.length<2)return res.json({players:[]});
+  const result=await pool.query(`SELECT id,display_name,last_seen_at FROM players
+    WHERE id<>$1 AND display_name ILIKE $2 ORDER BY last_seen_at DESC LIMIT 15`,
+    [req.player.sub, `%${query}%`]);
+  res.json({players:result.rows.map(p=>({id:p.id,name:p.display_name,online:Date.now()-new Date(p.last_seen_at).getTime()<90000}))});
+}));
+app.get("/v1/friends",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query(`SELECT p.id,p.display_name,p.last_seen_at
+    FROM friendships f JOIN players p ON p.id=CASE WHEN f.player_a=$1 THEN f.player_b ELSE f.player_a END
+    WHERE f.player_a=$1 OR f.player_b=$1 ORDER BY p.display_name`,[req.player.sub]);
+  const incoming=await pool.query(`SELECT fr.id,p.id AS player_id,p.display_name
+    FROM friend_requests fr JOIN players p ON p.id=fr.sender_id
+    WHERE fr.receiver_id=$1 AND fr.status='pending' ORDER BY fr.created_at DESC`,[req.player.sub]);
+  const outgoing=await pool.query(`SELECT fr.id,p.id AS player_id,p.display_name
+    FROM friend_requests fr JOIN players p ON p.id=fr.receiver_id
+    WHERE fr.sender_id=$1 AND fr.status='pending' ORDER BY fr.created_at DESC`,[req.player.sub]);
+  res.json({friends:result.rows.map(p=>({id:p.id,name:p.display_name,online:Date.now()-new Date(p.last_seen_at).getTime()<90000,lastSeen:p.last_seen_at})),incoming:incoming.rows,outgoing:outgoing.rows});
+}));
+app.post("/v1/friends/requests",auth,asyncRoute(async(req,res)=>{
+  const target=String(req.body?.playerId||"");
+  if(!/^[0-9a-f-]{36}$/i.test(target)||target===req.player.sub)return res.status(400).json({error:"Enter a valid player ID."});
+  const exists=await pool.query("SELECT 1 FROM players WHERE id=$1",[target]);
+  if(!exists.rowCount)return res.status(404).json({error:"Player not found."});
+  const already=await pool.query("SELECT 1 FROM friendships WHERE player_a=LEAST($1::uuid,$2::uuid) AND player_b=GREATEST($1::uuid,$2::uuid)",[req.player.sub,target]);
+  if(already.rowCount)return res.status(409).json({error:"You are already friends."});
+  const prior=await pool.query(`SELECT id,status FROM friend_requests
+    WHERE ((sender_id=$1 AND receiver_id=$2) OR (sender_id=$2 AND receiver_id=$1))
+    AND status='pending' LIMIT 1`,[req.player.sub,target]);
+  if(prior.rowCount)return res.status(409).json({error:"A pending request already exists."});
+  const result=await pool.query(`INSERT INTO friend_requests(sender_id,receiver_id)
+    VALUES($1,$2) RETURNING id`,[req.player.sub,target]);
+  res.status(201).json({requestId:result.rows[0].id});
+}));
+app.post("/v1/friends/requests/:id/accept",auth,asyncRoute(async(req,res)=>{
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const request=await client.query(`SELECT sender_id,receiver_id FROM friend_requests
+      WHERE id=$1 AND receiver_id=$2 AND status='pending' FOR UPDATE`,[req.params.id,req.player.sub]);
+    if(!request.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Request not found."});}
+    const {sender_id,receiver_id}=request.rows[0];
+    await client.query("INSERT INTO friendships(player_a,player_b) VALUES(LEAST($1::uuid,$2::uuid),GREATEST($1::uuid,$2::uuid)) ON CONFLICT DO NOTHING",[sender_id,receiver_id]);
+    await client.query("UPDATE friend_requests SET status='accepted',updated_at=now() WHERE id=$1",[req.params.id]);
+    await client.query("COMMIT");
+    res.json({ok:true});
+  }catch(err){await client.query("ROLLBACK");throw err;}finally{client.release();}
+}));
+app.post("/v1/friends/requests/:id/decline",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("UPDATE friend_requests SET status='declined',updated_at=now() WHERE id=$1 AND receiver_id=$2 AND status='pending' RETURNING id",[req.params.id,req.player.sub]);
+  if(!result.rowCount)return res.status(404).json({error:"Request not found."});
+  res.json({ok:true});
+}));
+app.delete("/v1/friends/:playerId",auth,asyncRoute(async(req,res)=>{
+  const target=req.params.playerId;
+  await pool.query("DELETE FROM friendships WHERE player_a=LEAST($1::uuid,$2::uuid) AND player_b=GREATEST($1::uuid,$2::uuid)",[req.player.sub,target]);
+  res.json({ok:true});
+}));
+
 
 app.post("/v1/races",auth,asyncRoute(async(req,res)=>{
   const player=await playerFrom(req); if(!player) return res.status(401).json({error:"Player not found"});
