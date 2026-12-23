@@ -1,6 +1,9 @@
 #include <Geode/Geode.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/utils/async.hpp>
+#if !defined(GEODE_IS_IOS)
 #include <Geode/cocos/extensions/network/WebSocket.h>
+#endif
 #include <charconv>
 #include <algorithm>
 #include <cstdint>
@@ -11,13 +14,21 @@ using namespace geode::prelude;
 
 void showGDPlusFriendsPopup();
 
+#if defined(GEODE_IS_IOS)
+class RaceSocketDelegate {};
+#else
+using RaceSocketDelegate = cocos2d::extension::WebSocket::Delegate;
+#endif
+
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
 enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, History, RaceInvite, RaceInvites, AcceptRaceInvite, DeclineRaceInvite, SetLevel, StartRace, RoomStatus, PollRoom };
 
-class RacePopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
-    EventListener<web::WebTask> m_listener;
+class RacePopup : public Popup, public RaceSocketDelegate {
+    async::TaskHolder<web::WebResponse> m_listener;
+#if !defined(GEODE_IS_IOS)
     cocos2d::extension::WebSocket* m_socket=nullptr;
+#endif
     CCLabelBMFont* m_status = nullptr;
     CCLabelBMFont* m_roomInfo = nullptr;
     CCTextInputNode* m_levelInput = nullptr;
@@ -42,11 +53,11 @@ class RacePopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
         if (!m_token.empty()) request.header("Authorization", "Bearer " + m_token);
 
         if (method == "GET") {
-            m_listener.setFilter(request.get(std::string(API) + path));
+            m_listener.spawn(request.get(std::string(API) + path), [this](web::WebResponse response) { onTask(std::move(response)); });
         } else {
             request.header("Content-Type", "application/json");
             if (!body.empty()) request.bodyString(body);
-            m_listener.setFilter(request.send(method, std::string(API) + path));
+            m_listener.spawn(request.send(method, std::string(API) + path), [this](web::WebResponse response) { onTask(std::move(response)); });
         }
     }
 
@@ -59,23 +70,40 @@ class RacePopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
         send("POST", "/v1/session", RequestKind::Session, R"({"displayName":"GD+ Player"})");
     }
 
-    void connectRaceSocket(){
-        if(m_token.empty()||m_roomId.empty())return;
-        if(m_socket){m_socket->close();delete m_socket;m_socket=nullptr;}
-        auto url=std::string("wss://gdplus-race-api.onrender.com/?raceId=")+m_roomId+"&token="+m_token;
-        m_socket=new cocos2d::extension::WebSocket();
-        if(!m_socket->init(*this,url)){delete m_socket;m_socket=nullptr;setStatus("Live race updates unavailable; Refresh still works.");}
+    void connectRaceSocket() {
+#if defined(GEODE_IS_IOS)
+        setStatus("Race lobby connected. Live socket updates are unavailable on this iOS SDK; polling remains active.");
+#else
+        if (m_token.empty() || m_roomId.empty()) return;
+        if (m_socket) { m_socket->close(); delete m_socket; m_socket = nullptr; }
+        auto url = std::string("wss://gdplus-race-api.onrender.com/?raceId=") + m_roomId + "&token=" + m_token;
+        m_socket = new cocos2d::extension::WebSocket();
+        if (!m_socket->init(*this, url)) {
+            delete m_socket;
+            m_socket = nullptr;
+            setStatus("Live race updates unavailable; Refresh still works.");
+        }
+#endif
     }
-    void onOpen(cocos2d::extension::WebSocket*) override {setStatus("Connected to live race updates.");}
-    void onMessage(cocos2d::extension::WebSocket*,cocos2d::extension::WebSocket::Data const& message) override {
-        if(!message.bytes||message.len<=0)return;
-        auto parsed=matjson::parse(std::string(message.bytes,static_cast<size_t>(message.len)));if(!parsed)return;
-        auto event=parsed.unwrap()["event"].asString();if(!event)return;
-        if(event.unwrap().rfind("race.",0)==0&&!m_requestPending)onRefresh(nullptr);
+#if !defined(GEODE_IS_IOS)
+    void onOpen(cocos2d::extension::WebSocket*) override { setStatus("Connected to live race updates."); }
+    void onMessage(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::Data const& message) override {
+        if (!message.bytes || message.len <= 0) return;
+        auto parsed = matjson::parse(std::string(message.bytes, static_cast<size_t>(message.len)));
+        if (!parsed) return;
+        auto event = parsed.unwrap()["event"].asString();
+        if (event && event.unwrap().rfind("race.", 0) == 0 && !m_requestPending) onRefresh(nullptr);
     }
-    void onClose(cocos2d::extension::WebSocket*) override {setStatus("Race realtime connection closed.");}
-    void onError(cocos2d::extension::WebSocket*,cocos2d::extension::WebSocket::ErrorCode) override {setStatus("Race realtime error; Refresh still works.");}
-    ~RacePopup() override {if(m_socket){m_socket->close();delete m_socket;m_socket=nullptr;}}
+    void onClose(cocos2d::extension::WebSocket*) override { setStatus("Race realtime connection closed."); }
+    void onError(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::ErrorCode) override {
+        setStatus("Race realtime error; Refresh still works.");
+    }
+#endif
+    ~RacePopup() override {
+#if !defined(GEODE_IS_IOS)
+        if (m_socket) { m_socket->close(); delete m_socket; m_socket = nullptr; }
+#endif
+    }
     void loadRooms() {
         send("GET", "/v1/races/open", RequestKind::OpenRooms);
     }
@@ -150,16 +178,10 @@ class RacePopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
         loadRooms();
     }
 
-    void onTask(web::WebTask::Event* event) {
+    void onTask(web::WebResponse response) {
         m_requestPending = false;
-        if (event->isCancelled()) {
-            setStatus("Request cancelled.");
-            return;
-        }
-        auto response = event->getValue();
-        if (!response) return;
-        if (!response->ok()) {
-            if (response->code() == 401) {
+        if (!response.ok()) {
+            if (response.code() == 401) {
                 m_token.clear();
                 Mod::get()->setSavedValue("gdplus-race-token", std::string{});
                 setStatus("Session expired. Tap Refresh to reconnect.");
@@ -175,7 +197,7 @@ class RacePopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
             return;
         }
 
-        auto parsed = response->json();
+        auto parsed = response.json();
         if (!parsed) {
             setStatus("Couldn't read the server response.");
             return;
@@ -414,7 +436,6 @@ class RacePopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
         m_buttonMenu->addChildAtPosition(acceptInvite, Anchor::Bottom, {0.f, -48.f});
         m_buttonMenu->addChildAtPosition(declineInvite, Anchor::Bottom, {105.f, -48.f});
 
-        m_listener.bind(this, &RacePopup::onTask);
         if (!m_roomId.empty()) connectRaceSocket();
         this->schedule(schedule_selector(RacePopup::onPoll), 3.f);
         ensureSession();
