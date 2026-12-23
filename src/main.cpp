@@ -9,8 +9,41 @@ void showGDPlusSocialPopup();
 
 using namespace geode::prelude;
 
-// GD+ currently exposes two separate main-menu destinations: the hub and Race.
-// Race is intentionally a separate entry, not a sub-page hidden in the hub.
+class GDPlusHubPopup : public Popup {
+    bool init() override {
+        if (!Popup::init(330.f, 220.f)) return false;
+        setTitle("GD+ HUB");
+        auto description = CCLabelBMFont::create(
+            "Your Geometry Dash social hub. More creator and media tabs are being built.",
+            "chatFont.fnt"
+        );
+        description->setScale(.42f);
+        description->setWidth(285.f);
+        m_mainLayer->addChildAtPosition(description, Anchor::Center, {0.f, 38.f});
+        auto add = [this](char const* title, auto callback, float x) {
+            auto button = CCMenuItemSpriteExtra::create(
+                ButtonSprite::create(title, "goldFont.fnt", "GJ_button_01.png", .65f),
+                this, callback
+            );
+            m_buttonMenu->addChildAtPosition(button, Anchor::Center, {x, -25.f});
+        };
+        add("Friends", menu_selector(GDPlusHubPopup::onFriends), -100.f);
+        add("Social", menu_selector(GDPlusHubPopup::onSocial), 0.f);
+        add("Race", menu_selector(GDPlusHubPopup::onRace), 100.f);
+        return true;
+    }
+    void onFriends(CCObject*) { showGDPlusFriendsPopup(); }
+    void onSocial(CCObject*) { showGDPlusSocialPopup(); }
+    void onRace(CCObject*) { showGDPlusRacePopup(); }
+public:
+    static GDPlusHubPopup* create() {
+        auto ret = new GDPlusHubPopup();
+        if (ret && ret->init()) { ret->autorelease(); return ret; }
+        CC_SAFE_DELETE(ret);
+        return nullptr;
+    }
+};
+
 class $modify(GDPlusMenuLayer, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) {
@@ -70,11 +103,7 @@ class $modify(GDPlusMenuLayer, MenuLayer) {
     }
 
     void onGDPlus(CCObject*) {
-        FLAlertLayer::create(
-            "GD+ Hub",
-            gdplus::makeHubSummary(),
-            "Close"
-        )->show();
+        if (auto popup = GDPlusHubPopup::create()) popup->show();
     }
 
     void onRace(CCObject*) {
