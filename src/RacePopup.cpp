@@ -185,7 +185,7 @@ class RacePopup : public Popup, public RaceSocketDelegate {
                 m_token.clear();
                 Mod::get()->setSavedValue("gdplus-race-token", std::string{});
                 setStatus("Session expired. Tap Refresh to reconnect.");
-            } else if (response->code() == 404 && (m_request == RequestKind::RoomStatus || m_request == RequestKind::PollRoom)) {
+            } else if (response.code() == 404 && (m_request == RequestKind::RoomStatus || m_request == RequestKind::PollRoom)) {
                 m_roomId.clear();
                 Mod::get()->setSavedValue("gdplus-race-room", std::string{});
                 Mod::get()->setSavedValue("gdplus-race-status", std::string{});
