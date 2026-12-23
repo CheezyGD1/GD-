@@ -1,0 +1,236 @@
+#include <Geode/Geode.hpp>
+#include <Geode/binding/GameObject.hpp>
+#include <Geode/binding/LevelEditorLayer.hpp>
+#include <Geode/modify/EditorUI.hpp>
+#include <Geode/utils/web.hpp>
+#include <Geode/cocos/extensions/network/WebSocket.h>
+
+using namespace geode::prelude;
+
+namespace {
+constexpr char const* kAPI = "https://gdplus-race-api.onrender.com";
+
+std::string jsonEscape(std::string const& value) {
+    std::string out;
+    out.reserve(value.size() + 16);
+    for (unsigned char ch : value) {
+        switch (ch) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (ch < 0x20) {
+                    constexpr char hex[] = "0123456789abcdef";
+                    out += "\\u00";
+                    out += hex[(ch >> 4) & 0xf];
+                    out += hex[ch & 0xf];
+                } else out += static_cast<char>(ch);
+        }
+    }
+    return out;
+}
+
+class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Delegate {
+    EditorUI* m_ui = nullptr;
+    cocos2d::extension::WebSocket* m_socket = nullptr;
+    EventListener<web::WebTask> m_listener;
+    std::string m_token, m_session, m_lastSnapshot, m_pendingSnapshot;
+    int m_revision = 0;
+    bool m_pending = false;
+    bool m_ready = false;
+    enum class Request { None, Snapshot, Post } m_request = Request::None;
+
+    std::string capture() const {
+        if (!m_ui || !m_ui->m_editorLayer) return {};
+        auto layer = m_ui->m_editorLayer;
+        std::string result;
+        for (auto object : layer->m_objectVector) {
+            if (!object) continue;
+            result += object->getSaveString(layer);
+            result += ';';
+            if (result.size() > 1700000) return {};
+        }
+        return result;
+    }
+
+    void requestSnapshot() {
+        if (m_pending || m_session.empty() || m_token.empty()) return;
+        m_pending = true;
+        m_request = Request::Snapshot;
+        web::WebRequest request;
+        request.header("Accept", "application/json");
+        request.header("Authorization", "Bearer " + m_token);
+        m_listener.setFilter(request.get(std::string(kAPI) + "/v1/editor/sessions/" + m_session + "/snapshot"));
+    }
+
+    void postSnapshot(std::string const& snapshot) {
+        if (m_pending || !m_ready || snapshot.empty()) return;
+        m_pending = true;
+        m_request = Request::Post;
+        m_pendingSnapshot = snapshot;
+        web::WebRequest request;
+        request.header("Accept", "application/json");
+        request.header("Content-Type", "application/json");
+        request.header("Authorization", "Bearer " + m_token);
+        auto body = std::string("{\"baseRevision\":") + std::to_string(m_revision)
+            + ",\"operation\":{\"type\":\"snapshot\",\"objects\":\""
+            + jsonEscape(snapshot) + "\"}}";
+        m_listener.setFilter(request.bodyString(body).post(
+            std::string(kAPI) + "/v1/editor/sessions/" + m_session + "/operations"
+        ));
+    }
+
+    void applySnapshot(std::string const& snapshot, int revision) {
+        if (!m_ui || !m_ui->m_editorLayer || snapshot.empty()) return;
+        if (snapshot == m_lastSnapshot) {
+            m_revision = std::max(m_revision, revision);
+            return;
+        }
+        auto layer = m_ui->m_editorLayer;
+        // Applying a peer snapshot is a single replacement transaction. No-undo
+        // prevents remote changes from polluting the local editor undo stack.
+        layer->removeAllObjects();
+        auto created = layer->createObjectsFromString(snapshot, true, true);
+        if (!created && !snapshot.empty()) {
+            log::warn("GD+ editor sync could not apply a received object snapshot.");
+            return;
+        }
+        m_lastSnapshot = snapshot;
+        m_revision = std::max(m_revision, revision);
+        m_pendingSnapshot.clear();
+        m_pending = false;
+    }
+
+    void tick(float) {
+        if (!m_ready || m_pending) return;
+        auto current = capture();
+        if (!current.empty() && current != m_lastSnapshot) postSnapshot(current);
+    }
+
+    void onTask(web::WebTask::Event* event) {
+        m_pending = false;
+        if (event->isCancelled()) return;
+        auto response = event->getValue();
+        if (!response) return;
+        if (!response->ok()) {
+            if (response->code() == 409) requestSnapshot();
+            else log::warn("GD+ editor sync request failed with HTTP {}.", response->code());
+            return;
+        }
+        auto parsed = response->json();
+        if (!parsed) return;
+        auto data = parsed.unwrap();
+        if (m_request == Request::Snapshot) {
+            auto snapshot = data["snapshot"];
+            if (!snapshot.isNull()) {
+                auto revision = snapshot["revision"].asInt();
+                auto operation = snapshot["operation"];
+                auto objects = operation["objects"].asString();
+                if (objects) applySnapshot(objects.unwrap(), revision ? revision.unwrap() : 0);
+            } else {
+                m_lastSnapshot = capture();
+            }
+            m_ready = true;
+            m_request = Request::None;
+            return;
+        }
+        if (m_request == Request::Post) {
+            auto revision = data["revision"].asInt();
+            if (revision) m_revision = std::max(m_revision, revision.unwrap());
+            m_lastSnapshot = m_pendingSnapshot;
+            m_pendingSnapshot.clear();
+            m_request = Request::None;
+        }
+    }
+
+public:
+    bool init(EditorUI* ui) {
+        if (!CCNode::init()) return false;
+        m_ui = ui;
+        m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
+        m_session = Mod::get()->getSavedValue<std::string>("gdplus-editor-session-id", "");
+        if (m_token.empty() || m_session.empty()) return true;
+
+        m_listener.bind(this, &EditorSyncNode::onTask);
+        m_lastSnapshot = capture();
+        auto url = std::string("wss://gdplus-race-api.onrender.com/?editorSessionId=")
+            + m_session + "&token=" + m_token;
+        m_socket = new cocos2d::extension::WebSocket();
+        if (!m_socket->init(*this, url)) {
+            delete m_socket;
+            m_socket = nullptr;
+            log::warn("GD+ editor collaboration WebSocket could not connect.");
+        }
+        requestSnapshot();
+        this->schedule(schedule_selector(EditorSyncNode::tick), 1.0f);
+        return true;
+    }
+
+    void onOpen(cocos2d::extension::WebSocket*) override {
+        log::info("GD+ editor collaboration connected.");
+    }
+
+    void onMessage(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::Data const& message) override {
+        if (!message.bytes || message.len <= 0) return;
+        auto parsed = matjson::parse(std::string(message.bytes, static_cast<size_t>(message.len)));
+        if (!parsed) return;
+        auto data = parsed.unwrap();
+        auto event = data["event"].asString();
+        if (!event) return;
+        if (event.unwrap() == "editor.ready") {
+            auto revision = data["data"]["revision"].asInt();
+            if (revision) m_revision = std::max(m_revision, revision.unwrap());
+            requestSnapshot();
+            return;
+        }
+        if (event.unwrap() != "editor.operation") return;
+        auto payload = data["data"];
+        auto revision = payload["revision"].asInt();
+        auto operation = payload["operation"];
+        auto type = operation["type"].asString();
+        auto objects = operation["objects"].asString();
+        if (!revision || !type || type.unwrap() != "snapshot" || !objects) return;
+        if (revision.unwrap() <= m_revision && objects.unwrap() == m_lastSnapshot) return;
+        applySnapshot(objects.unwrap(), revision.unwrap());
+    }
+
+    void onClose(cocos2d::extension::WebSocket*) override {
+        log::info("GD+ editor collaboration disconnected.");
+    }
+
+    void onError(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::ErrorCode) override {
+        log::warn("GD+ editor collaboration WebSocket error.");
+    }
+
+    ~EditorSyncNode() override {
+        if (m_socket) {
+            m_socket->close();
+            delete m_socket;
+            m_socket = nullptr;
+        }
+    }
+
+    static EditorSyncNode* create(EditorUI* ui) {
+        auto node = new EditorSyncNode();
+        if (node && node->init(ui)) {
+            node->autorelease();
+            return node;
+        }
+        CC_SAFE_DELETE(node);
+        return nullptr;
+    }
+};
+}
+
+class $modify(GDPlusEditorSyncUI, EditorUI) {
+    bool init(LevelEditorLayer* editorLayer) {
+        if (!EditorUI::init(editorLayer)) return false;
+        if (auto sync = EditorSyncNode::create(this)) {
+            sync->setID("gdplus-editor-sync"_spr);
+            this->addChild(sync);
+        }
+        return true;
+    }
+};
