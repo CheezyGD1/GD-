@@ -1,5 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/utils/async.hpp>
 #include <string>
 
 using namespace geode::prelude;
@@ -19,7 +20,7 @@ std::string escapeLiveJson(std::string const& value) {
 }
 
 class LivePopup : public Popup {
-    EventListener<web::WebTask> m_listener;
+    async::TaskHolder<web::WebResponse> m_listener;
     CCLabelBMFont* m_status = nullptr;
     CCLabelBMFont* m_rooms = nullptr;
     CCTextInputNode* m_title = nullptr;
@@ -40,11 +41,11 @@ class LivePopup : public Popup {
         web::WebRequest request;
         request.header("Accept", "application/json");
         request.header("Authorization", "Bearer " + m_token);
-        if (method == "GET") m_listener.setFilter(request.get(std::string(API) + path));
+        if (method == "GET") m_listener.spawn(request.get(std::string(API) + path), [this](web::WebResponse response) { onTask(std::move(response)); });
         else {
             request.header("Content-Type", "application/json");
             if (!body.empty()) request.bodyString(body);
-            m_listener.setFilter(request.send(method, std::string(API) + path));
+            m_listener.spawn(request.send(method, std::string(API) + path), [this](web::WebResponse response) { onTask(std::move(response)); });
         }
         status("Contacting GD+ Live...");
     }
@@ -55,7 +56,7 @@ class LivePopup : public Popup {
         web::WebRequest request;
         request.header("Content-Type", "application/json");
         request.bodyString(R"({"displayName":"GD+ Player"})");
-        m_listener.setFilter(request.send("POST", std::string(API) + "/v1/session"));
+        m_listener.spawn(request.send("POST", std::string(API) + "/v1/session"), [this](web::WebResponse response) { onTask(std::move(response)); });
     }
     void refresh() { send("GET", "/v1/live/sessions", LiveRequest::List); }
     void onRefresh(CCObject*) { refresh(); }
@@ -86,13 +87,10 @@ class LivePopup : public Popup {
         if (id.empty()) { status("Enter the room ID you host."); return; }
         send("POST", "/v1/live/sessions/" + id + "/end", LiveRequest::End, "{}");
     }
-    void onTask(web::WebTask::Event* event) {
+    void onTask(web::WebResponse response) {
         m_pending = false;
-        if (event->isCancelled()) { status("Request cancelled."); return; }
-        auto response = event->getValue();
-        if (!response) { status("No server response."); return; }
-        if (!response->ok()) { status(fmt::format("GD+ Live error ({})", response->code())); return; }
-        auto parsed = response->json();
+        if (!response.ok()) { status(fmt::format("GD+ Live error ({})", response.code())); return; }
+        auto parsed = response.json();
         if (!parsed) { status("Couldn't read the Live response."); return; }
         auto data = parsed.unwrap();
         switch (m_request) {
@@ -163,7 +161,7 @@ class LivePopup : public Popup {
         m_rooms->setScale(.34f);
         m_rooms->setAnchorPoint({0.f, 1.f});
         m_rooms->setAlignment(kCCTextAlignmentLeft);
-        m_rooms->setDimensions({370.f, 145.f});
+        m_rooms->setWidth(370.f);
         m_mainLayer->addChildAtPosition(m_rooms, Anchor::Center, {-180.f, 45.f});
         m_title = CCTextInputNode::create(160.f, 22.f, "Stream title", "bigFont.fnt");
         m_playback = CCTextInputNode::create(230.f, 22.f, "HTTPS playback URL (optional)", "bigFont.fnt");
@@ -182,7 +180,6 @@ class LivePopup : public Popup {
         add("Join Room", menu_selector(LivePopup::onJoin), 125.f, 20.f);
         add("End My Live", menu_selector(LivePopup::onEnd), -95.f, -12.f);
         add("Open Viewer", menu_selector(LivePopup::onView), 95.f, -12.f);
-        m_listener.bind(this, &LivePopup::onTask);
         connect();
         return true;
     }
