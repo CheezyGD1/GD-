@@ -7,7 +7,7 @@ using namespace geode::prelude;
 
 namespace {
 constexpr auto API="https://gdplus-race-api.onrender.com";
-enum class CollabRequest { None, Session, List, Create, Invite, Details, Operations, History, Chat, Close };
+enum class CollabRequest { None, Session, List, Create, Invite, Details, Operations, History, Chat, Restore, Close };
 
 class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
     EventListener<web::WebTask> m_listener;
@@ -18,6 +18,7 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
     CCTextInputNode* m_friend=nullptr;
     CCTextInputNode* m_sessionInput=nullptr;
     CCTextInputNode* m_chatInput=nullptr;
+    CCTextInputNode* m_revisionInput=nullptr;
     std::string m_token;
     std::string m_sessionId;
     int m_revision=0;
@@ -170,6 +171,11 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
                 if(!history||history.unwrap().empty())output+="No saved revisions yet.\n";
                 if(m_content)m_content->setString(output.c_str());status("History loaded.");return;
             }
+            case CollabRequest::Restore:{
+                auto revision=data["revision"].asInt();
+                if(revision)m_revision=revision.unwrap();
+                status(fmt::format("Revision restored as new revision {}.",m_revision));return;
+            }
             case CollabRequest::Chat:{if(m_chatInput)m_chatInput->setString("");status("Message sent to collaboration chat.");return;}
             case CollabRequest::Operations:{
                 auto operations=data["operations"].asArray();int count=0;
@@ -195,12 +201,14 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
         m_friend=CCTextInputNode::create(190.f,22.f,"Friend GD+ ID","bigFont.fnt");
         m_sessionInput=CCTextInputNode::create(220.f,22.f,"Room ID from list","bigFont.fnt");
         m_chatInput=CCTextInputNode::create(240.f,22.f,"Collaboration chat message","bigFont.fnt");
+        m_revisionInput=CCTextInputNode::create(90.f,22.f,"Revision #","bigFont.fnt");
         auto savedRoom=Mod::get()->getSavedValue<std::string>("gdplus-editor-session-id","");
         if(!savedRoom.empty())m_sessionInput->setString(savedRoom.c_str());
         m_mainLayer->addChildAtPosition(m_name,Anchor::Bottom,{-112.f,82.f});
         m_mainLayer->addChildAtPosition(m_friend,Anchor::Bottom,{105.f,82.f});
         m_mainLayer->addChildAtPosition(m_sessionInput,Anchor::Bottom,{0.f,112.f});
         m_mainLayer->addChildAtPosition(m_chatInput,Anchor::Bottom,{0.f,85.f});
+        m_mainLayer->addChildAtPosition(m_revisionInput,Anchor::Bottom,{125.f,85.f});
         auto add=[this](char const* label,auto handler,float x,float y){
             auto item=CCMenuItemSpriteExtra::create(ButtonSprite::create(label,"goldFont.fnt","GJ_button_01.png",.5f),this,handler);
             m_buttonMenu->addChildAtPosition(item,Anchor::Bottom,{x,y});
@@ -208,6 +216,7 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
         add("Use Room",menu_selector(CollabPopup::onUseSession),0.f,62.f);
         add("Send Chat",menu_selector(CollabPopup::onChat),-125.f,4.f);
         add("History",menu_selector(CollabPopup::onHistory),0.f,4.f);
+        add("Restore",menu_selector(CollabPopup::onRestore),125.f,4.f);
         add("Refresh",menu_selector(CollabPopup::onRefresh),-145.f,35.f);
         add("Create",menu_selector(CollabPopup::onCreate),-48.f,35.f);
         add("Details",menu_selector(CollabPopup::onDetails),48.f,35.f);
