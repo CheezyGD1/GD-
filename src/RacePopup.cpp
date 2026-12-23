@@ -391,6 +391,7 @@ class RacePopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
         m_buttonMenu->addChildAtPosition(declineInvite, Anchor::Bottom, {105.f, -48.f});
 
         m_listener.bind(this, &RacePopup::onTask);
+        if (!m_roomId.empty()) connectRaceSocket();
         this->schedule(schedule_selector(RacePopup::onPoll), 3.f);
         ensureSession();
         return true;
