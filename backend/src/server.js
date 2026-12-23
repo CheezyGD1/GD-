@@ -876,6 +876,23 @@ wss.on("connection",async(ws,request)=>{
       try{
         const msg=JSON.parse(raw.toString());
         if(msg.event==="ping"){ws.send(JSON.stringify({event:"pong",data:{at:Date.now()}}));return;}
+        if(ws.partyId){
+          const data=msg.data&&typeof msg.data==="object"?msg.data:{};
+          if(msg.event==="party.voice.signal"){
+            // Relay WebRTC setup messages only; audio media never passes through this server.
+            const signal=data.signal;
+            if(!signal||typeof signal!=="object")return;
+            const encoded=JSON.stringify(signal);
+            if(encoded.length>16000)return;
+            const kind=String(signal.type||"");
+            if(!["offer","answer","candidate"].includes(kind))return;
+            broadcastParty(ws.partyId,"party.voice.signal",{from:player.sub,signal},ws);
+          } else if(msg.event==="party.voice.state"){
+            const state=data.state==="muted"?"muted":data.state==="speaking"?"speaking":"idle";
+            broadcastParty(ws.partyId,"party.voice.state",{playerId:player.sub,name:player.name,state},ws);
+          }
+          return;
+        }
         if(ws.liveSessionId){
           const data=msg.data&&typeof msg.data==="object"?msg.data:{};
           if(msg.event==="live.chat"){
