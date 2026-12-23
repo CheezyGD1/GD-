@@ -35,7 +35,7 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 - [ ] Custom race rules: attempts, checkpoints, level/difficulty constraints.
 - [ ] Team races.
 - [ ] Race seasons, leaderboards, and season rewards.
-- [ ] Personal race records and history.
+- [x] Personal race history and aggregate stats (completed races, wins, finishes, average attempts, best progress).
 - [ ] Race replay playback and shareable results.
 - [ ] Tournaments and scheduled community events.
 
