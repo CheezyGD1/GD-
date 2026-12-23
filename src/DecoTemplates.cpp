@@ -1,6 +1,8 @@
 #include "TemplateStore.hpp"
 
 #include <Geode/Geode.hpp>
+#include <Geode/utils/async.hpp>
+#include <Geode/utils/file.hpp>
 #include <algorithm>
 #include <sstream>
 
@@ -10,6 +12,8 @@ class DecoTemplatesPopup : public Popup {
     EditorUI* m_ui = nullptr;
     std::vector<gdplus::templates::Item> m_items;
     int m_selected = -1;
+    int m_page = 0;
+    static constexpr int PAGE_SIZE = 6;
     CCTextInputNode* m_nameInput = nullptr;
     CCLabelBMFont* m_selectionLabel = nullptr;
 
@@ -45,6 +49,8 @@ class DecoTemplatesPopup : public Popup {
     void refresh() {
         m_items = gdplus::templates::load();
         m_selected = m_items.empty() ? -1 : std::min(m_selected, static_cast<int>(m_items.size()) - 1);
+        int pages = std::max(1, static_cast<int>((m_items.size() + PAGE_SIZE - 1) / PAGE_SIZE));
+        m_page = std::clamp(m_page, 0, pages - 1);
         m_mainLayer->removeAllChildrenWithCleanup(true);
         m_buttonMenu->removeAllChildrenWithCleanup(true);
         buildUI();
@@ -61,26 +67,41 @@ class DecoTemplatesPopup : public Popup {
             empty->setScale(0.48f);
             m_mainLayer->addChildAtPosition(empty, Anchor::Center, {0.f, 38.f});
         } else {
-            size_t shown = std::min<size_t>(m_items.size(), 6);
+            size_t start = static_cast<size_t>(m_page * PAGE_SIZE);
+            size_t shown = std::min<size_t>(PAGE_SIZE, m_items.size() - start);
             for (size_t i = 0; i < shown; ++i) {
+                size_t index = start + i;
                 auto card = CCNode::create();
                 card->setContentSize({108.f, 72.f});
                 auto bg = CCLayerColor::create(
-                    static_cast<int>(i) == m_selected ? ccc4(105, 83, 25, 255) : ccc4(45, 43, 35, 255),
+                    static_cast<int>(index) == m_selected ? ccc4(105, 83, 25, 255) : ccc4(45, 43, 35, 255),
                     108.f, 72.f
                 );
                 card->addChild(bg);
-                addThumbnail(card, m_items[i]);
+                addThumbnail(card, m_items[index]);
                 auto button = CCMenuItemSpriteExtra::create(card, this, menu_selector(DecoTemplatesPopup::onSelect));
-                button->setTag(static_cast<int>(i));
+                button->setTag(static_cast<int>(index));
                 float col = static_cast<float>(i % 3);
                 float row = static_cast<float>(i / 3);
                 m_buttonMenu->addChildAtPosition(button, Anchor::Center, {-132.f + col * 132.f, 75.f - row * 78.f});
             }
-            if (m_items.size() > shown) {
-                auto more = CCLabelBMFont::create((std::to_string(m_items.size() - shown) + " more saved — first 6 shown").c_str(), "chatFont.fnt");
-                more->setScale(0.4f);
-                m_mainLayer->addChildAtPosition(more, Anchor::Center, {0.f, -12.f});
+            int pages = static_cast<int>((m_items.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+            auto pageLabel = CCLabelBMFont::create(fmt::format("Page {} / {}", m_page + 1, pages).c_str(), "chatFont.fnt");
+            pageLabel->setScale(0.38f);
+            m_mainLayer->addChildAtPosition(pageLabel, Anchor::Center, {0.f, -12.f});
+            if (pages > 1) {
+                auto previous = CCMenuItemSpriteExtra::create(
+                    ButtonSprite::create("<", "goldFont.fnt", "GJ_button_02.png", 0.55f),
+                    this, menu_selector(DecoTemplatesPopup::onPreviousPage)
+                );
+                auto next = CCMenuItemSpriteExtra::create(
+                    ButtonSprite::create(">", "goldFont.fnt", "GJ_button_02.png", 0.55f),
+                    this, menu_selector(DecoTemplatesPopup::onNextPage)
+                );
+                previous->setEnabled(m_page > 0);
+                next->setEnabled(m_page + 1 < pages);
+                m_buttonMenu->addChildAtPosition(previous, Anchor::Center, {-75.f, -12.f});
+                m_buttonMenu->addChildAtPosition(next, Anchor::Center, {75.f, -12.f});
             }
         }
 
@@ -95,26 +116,31 @@ class DecoTemplatesPopup : public Popup {
         m_nameInput->setPosition({-68.f, 23.f});
         m_mainLayer->addChildAtPosition(m_nameInput, Anchor::Bottom, {-66.f, 22.f});
 
+        auto upload = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Upload", "goldFont.fnt", "GJ_button_01.png", 0.56f),
+            this, menu_selector(DecoTemplatesPopup::onUpload)
+        );
         auto add = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("+ Save", "goldFont.fnt", "GJ_button_01.png", 0.7f),
+            ButtonSprite::create("+ Save", "goldFont.fnt", "GJ_button_01.png", 0.56f),
             this, menu_selector(DecoTemplatesPopup::onAdd)
         );
         auto place = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Place", "goldFont.fnt", "GJ_button_02.png", 0.65f),
+            ButtonSprite::create("Place", "goldFont.fnt", "GJ_button_02.png", 0.56f),
             this, menu_selector(DecoTemplatesPopup::onPlace)
         );
         auto rename = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Rename", "goldFont.fnt", "GJ_button_02.png", 0.65f),
+            ButtonSprite::create("Rename", "goldFont.fnt", "GJ_button_02.png", 0.56f),
             this, menu_selector(DecoTemplatesPopup::onRename)
         );
         auto remove = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Delete", "goldFont.fnt", "GJ_button_06.png", 0.65f),
+            ButtonSprite::create("Delete", "goldFont.fnt", "GJ_button_06.png", 0.56f),
             this, menu_selector(DecoTemplatesPopup::onDelete)
         );
-        m_buttonMenu->addChildAtPosition(add, Anchor::Bottom, {-145.f, 0.f});
-        m_buttonMenu->addChildAtPosition(place, Anchor::Bottom, {-48.f, 0.f});
-        m_buttonMenu->addChildAtPosition(rename, Anchor::Bottom, {48.f, 0.f});
-        m_buttonMenu->addChildAtPosition(remove, Anchor::Bottom, {145.f, 0.f});
+        m_buttonMenu->addChildAtPosition(upload, Anchor::Bottom, {-165.f, 0.f});
+        m_buttonMenu->addChildAtPosition(add, Anchor::Bottom, {-82.f, 0.f});
+        m_buttonMenu->addChildAtPosition(place, Anchor::Bottom, {0.f, 0.f});
+        m_buttonMenu->addChildAtPosition(rename, Anchor::Bottom, {82.f, 0.f});
+        m_buttonMenu->addChildAtPosition(remove, Anchor::Bottom, {165.f, 0.f});
     }
 
     bool init(EditorUI* ui) {
@@ -122,6 +148,44 @@ class DecoTemplatesPopup : public Popup {
         m_ui = ui;
         buildUI();
         return true;
+    }
+
+    void onPreviousPage(CCObject*) {
+        if (m_page <= 0) return;
+        --m_page;
+        refresh();
+    }
+
+    void onNextPage(CCObject*) {
+        int pages = static_cast<int>((m_items.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        if (m_page + 1 >= pages) return;
+        ++m_page;
+        refresh();
+    }
+
+    void onUpload(CCObject*) {
+        file::FilePickOptions options;
+        options.filters.push_back({"GD+ Template", {"gdpt"}});
+        Ref<DecoTemplatesPopup> self(this);
+        async::spawn(file::pick(file::PickMode::OpenFile, std::move(options)),
+            [self](file::PickResult result) {
+                if (!self) return;
+                if (!result) {
+                    Notification::create("Could not open the file picker.", NotificationIcon::Warning)->show();
+                    return;
+                }
+                auto picked = result.unwrap();
+                if (!picked) return;
+                std::string message;
+                bool ok = gdplus::templates::importFile(*picked, message);
+                Notification::create(message, ok ? NotificationIcon::Success : NotificationIcon::Warning)->show();
+                if (ok) {
+                    self->m_page = 0;
+                    self->m_selected = static_cast<int>(gdplus::templates::load().size()) - 1;
+                }
+                self->refresh();
+            }
+        );
     }
 
     void onSelect(CCObject* sender) {
