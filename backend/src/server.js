@@ -21,7 +21,7 @@ const s3 = mediaReady ? new S3Client({region:process.env.AWS_REGION||"us-east-2"
 if (!process.env.DATABASE_URL || !JWT_SECRET) throw new Error("DATABASE_URL and JWT_SECRET are required");
 
 app.use(cors({ origin: process.env.ALLOWED_ORIGIN?.split(",") || "*"}));
-app.use(express.json({ limit: "32kb" }));
+app.use(express.json({ limit: "2mb" }));
 
 const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 function issueToken(player) {
@@ -615,6 +615,12 @@ app.get("/v1/editor/sessions/:id",auth,asyncRoute(async(req,res)=>{
   const members=await pool.query("SELECT p.id,p.display_name AS name,m.role,(p.last_seen_at>now()-interval '90 seconds') AS online FROM editor_session_members m JOIN players p ON p.id=m.player_id WHERE m.session_id=$1 ORDER BY m.joined_at",[req.params.id]);
   res.json({session:session.rows[0],members:members.rows,role:member.rows[0].role});
 }));
+app.get("/v1/editor/sessions/:id/snapshot",auth,asyncRoute(async(req,res)=>{
+  const member=await pool.query("SELECT 1 FROM editor_session_members WHERE session_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+  if(!member.rowCount)return res.status(403).json({error:"You are not in this collaboration."});
+  const result=await pool.query("SELECT revision,player_id,operation,created_at FROM editor_operations WHERE session_id=$1 AND operation->>'type'='snapshot' ORDER BY revision DESC LIMIT 1",[req.params.id]);
+  res.json({snapshot:result.rows[0]||null});
+}));
 app.get("/v1/editor/sessions/:id/operations",auth,asyncRoute(async(req,res)=>{
   const member=await pool.query("SELECT 1 FROM editor_session_members WHERE session_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
   if(!member.rowCount)return res.status(403).json({error:"You are not in this collaboration."});
@@ -625,7 +631,7 @@ app.get("/v1/editor/sessions/:id/operations",auth,asyncRoute(async(req,res)=>{
 app.post("/v1/editor/sessions/:id/operations",auth,asyncRoute(async(req,res)=>{
   const operation=req.body?.operation;
   const baseRevision=Number(req.body?.baseRevision);
-  if(!operation||typeof operation!=="object"||Array.isArray(operation)||JSON.stringify(operation).length>60000||!Number.isSafeInteger(baseRevision)||baseRevision<0)return res.status(400).json({error:"Provide a valid operation and baseRevision."});
+  if(!operation||typeof operation!=="object"||Array.isArray(operation)||JSON.stringify(operation).length>1800000||!Number.isSafeInteger(baseRevision)||baseRevision<0)return res.status(400).json({error:"Provide a valid operation and baseRevision."});
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
