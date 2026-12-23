@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <Geode/modify/PlayerObject.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/utils/async.hpp>
 #include <string>
 
 using namespace geode::prelude;
@@ -24,7 +25,7 @@ std::string liveDeviceName() {
 }
 
 class LiveTelemetryAgent : public CCNode {
-    EventListener<web::WebTask> m_listener;
+    async::TaskHolder<web::WebResponse> m_listener;
     bool m_pending = false;
     int m_queuedTaps = 0;
     float m_x = 0.5f;
@@ -54,20 +55,18 @@ class LiveTelemetryAgent : public CCNode {
         request.header("Content-Type", "application/json");
         request.bodyString(body);
         m_pending = true;
-        m_listener.setFilter(request.post(
+        m_listener.spawn(request.post(
             std::string(API) + "/v1/live/sessions/" + room + "/telemetry"
-        ));
+        ), [this](web::WebResponse response) { onTask(std::move(response)); });
     }
 
-    void onTask(web::WebTask::Event* event) {
+    void onTask(web::WebResponse) {
         m_pending = false;
-        if (event->isCancelled()) return;
         if (m_queuedTaps > 0) sendQueued();
     }
 
     bool init() {
         if (!CCNode::init()) return false;
-        m_listener.bind(this, &LiveTelemetryAgent::onTask);
         return true;
     }
 
