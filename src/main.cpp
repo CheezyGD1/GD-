@@ -5,6 +5,7 @@
 
 void showGDPlusRacePopup();
 void showGDPlusFriendsPopup();
+void showGDPlusSocialPopup();
 
 using namespace geode::prelude;
 
@@ -37,18 +38,27 @@ class $modify(GDPlusMenuLayer, MenuLayer) {
             this,
             menu_selector(GDPlusMenuLayer::onFriends)
         );
+        auto socialButton = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("SOCIAL"),
+            this,
+            menu_selector(GDPlusMenuLayer::onSocial)
+        );
 
         if (hubButton) {
-            hubButton->setPosition(ccp(-112.0f, 0.0f));
+            hubButton->setPosition(ccp(-150.0f, 0.0f));
             menu->addChild(hubButton);
         }
         if (raceButton) {
-            raceButton->setPosition(ccp(112.0f, 0.0f));
+            raceButton->setPosition(ccp(150.0f, 0.0f));
             menu->addChild(raceButton);
         }
         if (friendsButton) {
-            friendsButton->setPosition(ccp(0.0f, 0.0f));
+            friendsButton->setPosition(ccp(-50.0f, 0.0f));
             menu->addChild(friendsButton);
+        }
+        if (socialButton) {
+            socialButton->setPosition(ccp(50.0f, 0.0f));
+            menu->addChild(socialButton);
         }
 
         menu->setPosition(ccp(
@@ -73,6 +83,10 @@ class $modify(GDPlusMenuLayer, MenuLayer) {
 
     void onFriends(CCObject*) {
         showGDPlusFriendsPopup();
+    }
+
+    void onSocial(CCObject*) {
+        showGDPlusSocialPopup();
     }
 };
 
