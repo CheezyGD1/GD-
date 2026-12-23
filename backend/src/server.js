@@ -872,6 +872,8 @@ wss.on("connection",async(ws,request)=>{
       if(!session.rowCount){ws.close(1008,"Collaboration is closed");return;}
       ws.send(JSON.stringify({event:"editor.ready",data:{sessionId:editorSessionId,revision:Number(session.rows[0].revision)}}));
     }
+    ws.playerId=player.sub;
+    ws.voiceState="idle";
     ws.on("message",raw=>{
       try{
         const msg=JSON.parse(raw.toString());
@@ -886,9 +888,23 @@ wss.on("connection",async(ws,request)=>{
             if(encoded.length>16000)return;
             const kind=String(signal.type||"");
             if(!["offer","answer","candidate"].includes(kind))return;
-            broadcastParty(ws.partyId,"party.voice.signal",{from:player.sub,signal},ws);
+            const now=Date.now();
+            ws.voiceSignalTimes=Array.isArray(ws.voiceSignalTimes)?ws.voiceSignalTimes.filter(t=>now-t<10000):[];
+            if(ws.voiceSignalTimes.length>=30)return;
+            ws.voiceSignalTimes.push(now);
+            const target=typeof data.to==="string"?data.to:"";
+            if(target){
+              for(const peer of wss.clients){
+                if(peer!==ws&&peer.readyState===1&&peer.partyId===ws.partyId&&peer.playerId===target){
+                  peer.send(JSON.stringify({event:"party.voice.signal",data:{from:player.sub,signal}}));
+                }
+              }
+            } else {
+              broadcastParty(ws.partyId,"party.voice.signal",{from:player.sub,signal},ws);
+            }
           } else if(msg.event==="party.voice.state"){
-            const state=data.state==="muted"?"muted":data.state==="speaking"?"speaking":"idle";
+            const state=["muted","speaking","idle"].includes(data.state)?data.state:"idle";
+            ws.voiceState=state;
             broadcastParty(ws.partyId,"party.voice.state",{playerId:player.sub,name:player.name,state},ws);
           }
           return;
@@ -933,6 +949,9 @@ wss.on("connection",async(ws,request)=>{
       }catch{}
     });
     ws.on("close",()=>{
+      if(ws.partyId&&ws.voiceState&&ws.voiceState!=="idle"){
+        broadcastParty(ws.partyId,"party.voice.state",{playerId:player.sub,name:player.name,state:"idle"});
+      }
       if(ws.liveSessionId)broadcastLive(ws.liveSessionId,"live.viewer.left",{playerId:player.sub,name:player.name});
     });
   } catch { ws.close(1011,"Unable to authorize channel"); }
