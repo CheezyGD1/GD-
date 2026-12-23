@@ -731,6 +731,7 @@ app.post("/v1/live/sessions",auth,asyncRoute(async(req,res)=>{
   await pool.query("INSERT INTO live_sessions(id,host_id,party_id,title,playback_url) VALUES($1,$2,$3,$4,$5)",[id,req.player.sub,partyId,title,playbackUrl]);
   res.status(201).json({session:{id,title,status:"live",playbackUrl,transportConfigured:false}});
 }));
+app.get("/v1/live/capabilities",auth,(_req,res)=>res.json({rooms:true,signaling:true,videoTransport:false,nativeCapture:"not-available-in-geode-mod"}));
 app.get("/v1/live/sessions",auth,asyncRoute(async(_req,res)=>{
   const result=await pool.query("SELECT s.id,s.title,s.host_id,p.display_name AS host_name,s.party_id,s.playback_url,s.created_at,(SELECT count(*)::int FROM live_viewers v WHERE v.session_id=s.id) AS viewers FROM live_sessions s JOIN players p ON p.id=s.host_id WHERE s.status='live' ORDER BY s.created_at DESC LIMIT 50");
   res.json({sessions:result.rows,transportConfigured:false,signalingConfigured:true});
