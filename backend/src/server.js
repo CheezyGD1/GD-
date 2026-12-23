@@ -874,7 +874,23 @@ wss.on("connection",async(ws,request)=>{
     }
     ws.playerId=player.sub;
     ws.voiceState="idle";
-    ws.on("message",raw=>{
+    ws.on("message",(raw,isBinary)=>{
+      // Party voice media is relayed as small binary PCM frames. The server
+      // never stores or decodes audio; it only forwards frames to other
+      // authenticated members of the same party.
+      if(isBinary){
+        if(!ws.partyId || !Buffer.isBuffer(raw) || raw.length<1 || raw.length>1200)return;
+        const now=Date.now();
+        ws.voiceAudioTimes=Array.isArray(ws.voiceAudioTimes)?ws.voiceAudioTimes.filter(t=>now-t<1000):[];
+        if(ws.voiceAudioTimes.length>=60)return;
+        ws.voiceAudioTimes.push(now);
+        for(const peer of wss.clients){
+          if(peer!==ws&&peer.readyState===1&&peer.partyId===ws.partyId){
+            peer.send(raw,{binary:true});
+          }
+        }
+        return;
+      }
       try{
         const msg=JSON.parse(raw.toString());
         if(msg.event==="ping"){ws.send(JSON.stringify({event:"pong",data:{at:Date.now()}}));return;}
