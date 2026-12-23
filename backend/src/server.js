@@ -369,6 +369,211 @@ app.get("/v1/races/:id",auth,asyncRoute(async(req,res)=>{
   res.json({race});
 }));
 
+
+function safeMediaUrl(value) {
+  try { const u=new URL(String(value||"")); return u.protocol==="https:" && u.hostname.length>0 ? u.toString() : null; }
+  catch { return null; }
+}
+app.post("/v1/races/:id/invites",auth,asyncRoute(async(req,res)=>{
+  const target=String(req.body?.playerId||"");
+  if(!/^[0-9a-f-]{36}$/i.test(target)||target===req.player.sub)return res.status(400).json({error:"Enter a valid friend ID."});
+  const member=await pool.query("SELECT 1 FROM race_players WHERE race_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+  if(!member.rowCount)return res.status(403).json({error:"Join the race before inviting friends."});
+  const race=await pool.query("SELECT status FROM races WHERE id=$1",[req.params.id]);
+  if(!race.rowCount||race.rows[0].status!=="waiting")return res.status(409).json({error:"Race is no longer accepting invites."});
+  const friend=await pool.query("SELECT 1 FROM friendships WHERE player_a=LEAST($1::uuid,$2::uuid) AND player_b=GREATEST($1::uuid,$2::uuid)",[req.player.sub,target]);
+  if(!friend.rowCount)return res.status(403).json({error:"You can only invite friends."});
+  const invite=await pool.query("INSERT INTO race_invites(race_id,sender_id,receiver_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id",[req.params.id,req.player.sub,target]);
+  if(!invite.rowCount)return res.status(409).json({error:"Invite already pending."});
+  await pool.query("INSERT INTO notifications(player_id,type,title,body,reference_id) VALUES($1,'race_invite','Race invitation','A friend invited you to a GD+ race.',$2)",[target,invite.rows[0].id]);
+  res.status(201).json({inviteId:invite.rows[0].id});
+}));
+app.get("/v1/race-invites",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("SELECT i.id,i.race_id,i.created_at,p.display_name AS sender_name,r.level_name,r.status AS race_status,(SELECT count(*)::int FROM race_players rp WHERE rp.race_id=r.id) AS players FROM race_invites i JOIN players p ON p.id=i.sender_id JOIN races r ON r.id=i.race_id WHERE i.receiver_id=$1 AND i.status='pending' AND r.status='waiting' ORDER BY i.created_at DESC",[req.player.sub]);
+  res.json({invites:result.rows});
+}));
+app.post("/v1/race-invites/:id/accept",auth,asyncRoute(async(req,res)=>{
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const invite=await client.query("SELECT race_id FROM race_invites WHERE id=$1 AND receiver_id=$2 AND status='pending' FOR UPDATE",[req.params.id,req.player.sub]);
+    if(!invite.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Race invite not found."});}
+    const race=await client.query("SELECT status,max_players,(SELECT count(*) FROM race_players WHERE race_id=races.id)::int AS count FROM races WHERE id=$1 FOR UPDATE",[invite.rows[0].race_id]);
+    if(!race.rowCount||race.rows[0].status!=="waiting"||race.rows[0].count>=race.rows[0].max_players){await client.query("ROLLBACK");return res.status(409).json({error:"Race is no longer available."});}
+    await client.query("INSERT INTO race_players(race_id,player_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[invite.rows[0].race_id,req.player.sub]);
+    await client.query("UPDATE race_invites SET status='accepted',updated_at=now() WHERE id=$1",[req.params.id]);
+    await client.query("COMMIT");
+    const raceState=await raceSnapshot(invite.rows[0].race_id);broadcast(invite.rows[0].race_id,"race.updated",raceState);
+    res.json({ok:true,race:raceState});
+  } catch(e){await client.query("ROLLBACK");throw e;} finally{client.release();}
+}));
+app.post("/v1/race-invites/:id/decline",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("UPDATE race_invites SET status='declined',updated_at=now() WHERE id=$1 AND receiver_id=$2 AND status='pending' RETURNING id",[req.params.id,req.player.sub]);
+  if(!result.rowCount)return res.status(404).json({error:"Race invite not found."});
+  res.json({ok:true});
+}));
+
+app.post("/v1/creators/:playerId/follow",auth,asyncRoute(async(req,res)=>{
+  if(req.params.playerId===req.player.sub)return res.status(400).json({error:"You cannot follow yourself."});
+  const exists=await pool.query("SELECT 1 FROM players WHERE id=$1",[req.params.playerId]);
+  if(!exists.rowCount)return res.status(404).json({error:"Creator not found."});
+  await pool.query("INSERT INTO creator_follows(follower_id,creator_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.player.sub,req.params.playerId]);
+  res.json({ok:true});
+}));
+app.delete("/v1/creators/:playerId/follow",auth,asyncRoute(async(req,res)=>{
+  await pool.query("DELETE FROM creator_follows WHERE follower_id=$1 AND creator_id=$2",[req.player.sub,req.params.playerId]);
+  res.json({ok:true});
+}));
+app.get("/v1/creators/:playerId",auth,asyncRoute(async(req,res)=>{
+  const profile=await pool.query("SELECT p.id,p.display_name,(SELECT count(*)::int FROM creator_follows WHERE creator_id=p.id) AS followers,(SELECT count(*)::int FROM creator_posts WHERE player_id=p.id AND removed_at IS NULL) AS posts FROM players p WHERE p.id=$1",[req.params.playerId]);
+  if(!profile.rowCount)return res.status(404).json({error:"Creator not found."});
+  res.json({creator:profile.rows[0]});
+}));
+app.post("/v1/watch/posts",auth,asyncRoute(async(req,res)=>{
+  const title=String(req.body?.title||"").trim().slice(0,100);
+  const description=String(req.body?.description||"").trim().slice(0,1000);
+  const mediaUrl=safeMediaUrl(req.body?.mediaUrl);
+  const mediaType=req.body?.mediaType==="clip"?"clip":"video";
+  const visibility=req.body?.visibility==="unlisted"?"unlisted":"public";
+  if(title.length<2||!mediaUrl)return res.status(400).json({error:"A title and secure HTTPS media URL are required. Direct file uploads are not enabled on this service yet."});
+  const count=await pool.query("SELECT count(*)::int AS n FROM creator_posts WHERE player_id=$1 AND created_at>now()-interval '24 hours'",[req.player.sub]);
+  if(count.rows[0].n>=10)return res.status(429).json({error:"Daily post limit reached."});
+  const result=await pool.query("INSERT INTO creator_posts(player_id,title,description,media_url,media_type,visibility) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,created_at",[req.player.sub,title,description,mediaUrl,mediaType,visibility]);
+  res.status(201).json({post:{id:result.rows[0].id,title,description,mediaUrl,mediaType,createdAt:result.rows[0].created_at}});
+}));
+app.get("/v1/watch/feed",auth,asyncRoute(async(req,res)=>{
+  const cursor=String(req.query.cursor||"");
+  const result=await pool.query("SELECT cp.id,cp.title,cp.description,cp.media_url,cp.media_type,cp.created_at,p.id AS creator_id,p.display_name AS creator_name,(SELECT count(*)::int FROM creator_post_likes l WHERE l.post_id=cp.id) AS likes,(SELECT count(*)::int FROM creator_comments c WHERE c.post_id=cp.id) AS comments,EXISTS(SELECT 1 FROM creator_post_likes l WHERE l.post_id=cp.id AND l.player_id=$1) AS liked,EXISTS(SELECT 1 FROM creator_saves s WHERE s.post_id=cp.id AND s.player_id=$1) AS saved FROM creator_posts cp JOIN players p ON p.id=cp.player_id WHERE cp.removed_at IS NULL AND cp.visibility='public' AND ($2='' OR cp.created_at<$2::timestamptz) ORDER BY cp.created_at DESC LIMIT 30",[req.player.sub,cursor]);
+  res.json({posts:result.rows,nextCursor:result.rows.length?result.rows[result.rows.length-1].created_at:null});
+}));
+app.post("/v1/watch/posts/:id/like",auth,asyncRoute(async(req,res)=>{
+  const post=await pool.query("SELECT player_id FROM creator_posts WHERE id=$1 AND removed_at IS NULL",[req.params.id]);
+  if(!post.rowCount)return res.status(404).json({error:"Post not found."});
+  await pool.query("INSERT INTO creator_post_likes(post_id,player_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.params.id,req.player.sub]);
+  res.json({ok:true});
+}));
+app.delete("/v1/watch/posts/:id/like",auth,asyncRoute(async(req,res)=>{
+  await pool.query("DELETE FROM creator_post_likes WHERE post_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+  res.json({ok:true});
+}));
+app.get("/v1/watch/posts/:id/comments",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("SELECT c.id,c.body,c.created_at,p.id AS player_id,p.display_name AS name FROM creator_comments c JOIN players p ON p.id=c.player_id WHERE c.post_id=$1 ORDER BY c.created_at DESC LIMIT 50",[req.params.id]);
+  res.json({comments:result.rows.reverse()});
+}));
+app.post("/v1/watch/posts/:id/comments",auth,asyncRoute(async(req,res)=>{
+  const body=String(req.body?.body||"").trim().slice(0,500);
+  if(!body)return res.status(400).json({error:"Comment cannot be empty."});
+  const post=await pool.query("SELECT player_id FROM creator_posts WHERE id=$1 AND removed_at IS NULL",[req.params.id]);
+  if(!post.rowCount)return res.status(404).json({error:"Post not found."});
+  const result=await pool.query("INSERT INTO creator_comments(post_id,player_id,body) VALUES($1,$2,$3) RETURNING id,created_at",[req.params.id,req.player.sub,body]);
+  res.status(201).json({comment:{id:result.rows[0].id,body,createdAt:result.rows[0].created_at}});
+}));
+app.post("/v1/watch/posts/:id/save",auth,asyncRoute(async(req,res)=>{
+  await pool.query("INSERT INTO creator_saves(player_id,post_id) SELECT $1,id FROM creator_posts WHERE id=$2 AND removed_at IS NULL ON CONFLICT DO NOTHING",[req.player.sub,req.params.id]);
+  res.json({ok:true});
+}));
+app.get("/v1/watch/saved",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("SELECT cp.id,cp.title,cp.description,cp.media_url,cp.media_type,cp.created_at,p.display_name AS creator_name FROM creator_saves s JOIN creator_posts cp ON cp.id=s.post_id JOIN players p ON p.id=cp.player_id WHERE s.player_id=$1 AND cp.removed_at IS NULL ORDER BY s.created_at DESC LIMIT 50",[req.player.sub]);
+  res.json({posts:result.rows});
+}));
+app.post("/v1/watch/posts/:id/report",auth,asyncRoute(async(req,res)=>{
+  const reason=String(req.body?.reason||"").trim().slice(0,300);
+  if(reason.length<3)return res.status(400).json({error:"Please include a report reason."});
+  const result=await pool.query("INSERT INTO creator_reports(reporter_id,post_id,reason) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id",[req.player.sub,req.params.id,reason]);
+  if(!result.rowCount)return res.status(409).json({error:"You already reported this post."});
+  await pool.query("UPDATE creator_posts SET removed_at=now() WHERE id=$1 AND (SELECT count(*) FROM creator_reports WHERE post_id=$1)>=3",[req.params.id]);
+  res.status(201).json({ok:true});
+}));
+
+app.post("/v1/editor/sessions",auth,asyncRoute(async(req,res)=>{
+  const name=String(req.body?.name||"Untitled collaboration").trim().slice(0,100);
+  const levelId=Number(req.body?.levelId);
+  const id=randomUUID();
+  await pool.query("INSERT INTO editor_sessions(id,owner_id,name,level_id) VALUES($1,$2,$3,$4)",[id,req.player.sub,name,Number.isSafeInteger(levelId)&&levelId>0?levelId:null]);
+  await pool.query("INSERT INTO editor_session_members(session_id,player_id,role) VALUES($1,$2,'owner')",[id,req.player.sub]);
+  res.status(201).json({session:{id,name,ownerId:req.player.sub,revision:0}});
+}));
+app.get("/v1/editor/sessions",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("SELECT s.id,s.name,s.level_id,s.status,s.revision,m.role FROM editor_session_members m JOIN editor_sessions s ON s.id=m.session_id WHERE m.player_id=$1 AND s.status='open' ORDER BY s.updated_at DESC",[req.player.sub]);
+  res.json({sessions:result.rows});
+}));
+app.post("/v1/editor/sessions/:id/invites",auth,asyncRoute(async(req,res)=>{
+  const target=String(req.body?.playerId||"");
+  if(!/^[0-9a-f-]{36}$/i.test(target))return res.status(400).json({error:"Enter a valid friend ID."});
+  const owner=await pool.query("SELECT owner_id FROM editor_sessions WHERE id=$1 AND status='open'",[req.params.id]);
+  if(!owner.rowCount||owner.rows[0].owner_id!==req.player.sub)return res.status(403).json({error:"Only the session owner can invite editors."});
+  const friend=await pool.query("SELECT 1 FROM friendships WHERE player_a=LEAST($1::uuid,$2::uuid) AND player_b=GREATEST($1::uuid,$2::uuid)",[req.player.sub,target]);
+  if(!friend.rowCount)return res.status(403).json({error:"You can only invite friends."});
+  await pool.query("INSERT INTO editor_session_members(session_id,player_id,role) VALUES($1,$2,'editor') ON CONFLICT(session_id,player_id) DO UPDATE SET role='editor'",[req.params.id,target]);
+  await pool.query("INSERT INTO notifications(player_id,type,title,body,reference_id) VALUES($1,'editor_invite','Editor collaboration invite','A friend invited you to collaborate.',$2)",[target,req.params.id]);
+  res.status(201).json({ok:true});
+}));
+app.get("/v1/editor/sessions/:id",auth,asyncRoute(async(req,res)=>{
+  const member=await pool.query("SELECT role FROM editor_session_members WHERE session_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+  if(!member.rowCount)return res.status(403).json({error:"You are not in this collaboration."});
+  const session=await pool.query("SELECT id,name,level_id,status,revision FROM editor_sessions WHERE id=$1",[req.params.id]);
+  const members=await pool.query("SELECT p.id,p.display_name AS name,m.role,(p.last_seen_at>now()-interval '90 seconds') AS online FROM editor_session_members m JOIN players p ON p.id=m.player_id WHERE m.session_id=$1 ORDER BY m.joined_at",[req.params.id]);
+  res.json({session:session.rows[0],members:members.rows,role:member.rows[0].role});
+}));
+app.get("/v1/editor/sessions/:id/operations",auth,asyncRoute(async(req,res)=>{
+  const member=await pool.query("SELECT 1 FROM editor_session_members WHERE session_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+  if(!member.rowCount)return res.status(403).json({error:"You are not in this collaboration."});
+  const after=Math.max(0,Number(req.query.after)||0);
+  const result=await pool.query("SELECT revision,player_id,operation,created_at FROM editor_operations WHERE session_id=$1 AND revision>$2 ORDER BY revision LIMIT 200",[req.params.id,after]);
+  res.json({operations:result.rows});
+}));
+app.post("/v1/editor/sessions/:id/operations",auth,asyncRoute(async(req,res)=>{
+  const operation=req.body?.operation;
+  const baseRevision=Number(req.body?.baseRevision);
+  if(!operation||typeof operation!=="object"||Array.isArray(operation)||JSON.stringify(operation).length>60000||!Number.isSafeInteger(baseRevision)||baseRevision<0)return res.status(400).json({error:"Provide a valid operation and baseRevision."});
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const session=await client.query("SELECT revision,status FROM editor_sessions WHERE id=$1 FOR UPDATE",[req.params.id]);
+    if(!session.rowCount||session.rows[0].status!=="open"){await client.query("ROLLBACK");return res.status(404).json({error:"Collaboration is closed."});}
+    const member=await client.query("SELECT role FROM editor_session_members WHERE session_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+    if(!member.rowCount||!["owner","editor"].includes(member.rows[0].role)){await client.query("ROLLBACK");return res.status(403).json({error:"You do not have edit permission."});}
+    if(Number(session.rows[0].revision)!==baseRevision){await client.query("ROLLBACK");return res.status(409).json({error:"Revision conflict. Fetch operations and retry.",currentRevision:Number(session.rows[0].revision)});}
+    const revision=baseRevision+1;
+    await client.query("INSERT INTO editor_operations(session_id,revision,player_id,operation) VALUES($1,$2,$3,$4)",[req.params.id,revision,req.player.sub,JSON.stringify(operation)]);
+    await client.query("UPDATE editor_sessions SET revision=$2,updated_at=now() WHERE id=$1",[req.params.id,revision]);
+    await client.query("COMMIT");
+    res.status(201).json({revision});
+  } catch(e){await client.query("ROLLBACK");throw e;} finally{client.release();}
+}));
+app.post("/v1/editor/sessions/:id/close",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("UPDATE editor_sessions SET status='closed',updated_at=now() WHERE id=$1 AND owner_id=$2 AND status='open' RETURNING id",[req.params.id,req.player.sub]);
+  if(!result.rowCount)return res.status(403).json({error:"Only the owner can close this session."});
+  res.json({ok:true});
+}));
+
+app.post("/v1/live/sessions",auth,asyncRoute(async(req,res)=>{
+  const title=String(req.body?.title||"GD+ Live").trim().slice(0,100);
+  const playbackUrl=req.body?.playbackUrl?safeMediaUrl(req.body.playbackUrl):null;
+  if(req.body?.playbackUrl&&!playbackUrl)return res.status(400).json({error:"Playback URL must use HTTPS."});
+  const partyId=req.body?.partyId||null;
+  if(partyId&&!await requirePartyMember(partyId,req.player.sub))return res.status(403).json({error:"Join that party first."});
+  const id=randomUUID();
+  await pool.query("INSERT INTO live_sessions(id,host_id,party_id,title,playback_url) VALUES($1,$2,$3,$4,$5)",[id,req.player.sub,partyId,title,playbackUrl]);
+  res.status(201).json({session:{id,title,status:"live",playbackUrl,transportConfigured:false}});
+}));
+app.get("/v1/live/sessions",auth,asyncRoute(async(_req,res)=>{
+  const result=await pool.query("SELECT s.id,s.title,s.host_id,p.display_name AS host_name,s.party_id,s.playback_url,s.created_at,(SELECT count(*)::int FROM live_viewers v WHERE v.session_id=s.id) AS viewers FROM live_sessions s JOIN players p ON p.id=s.host_id WHERE s.status='live' ORDER BY s.created_at DESC LIMIT 50");
+  res.json({sessions:result.rows,transportConfigured:false});
+}));
+app.post("/v1/live/sessions/:id/join",auth,asyncRoute(async(req,res)=>{
+  const session=await pool.query("SELECT id,host_id,party_id,playback_url FROM live_sessions WHERE id=$1 AND status='live'",[req.params.id]);
+  if(!session.rowCount)return res.status(404).json({error:"Live session ended."});
+  if(session.rows[0].party_id&&!await requirePartyMember(session.rows[0].party_id,req.player.sub))return res.status(403).json({error:"This party stream is private."});
+  await pool.query("INSERT INTO live_viewers(session_id,player_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.params.id,req.player.sub]);
+  res.json({ok:true,playbackUrl:session.rows[0].playback_url,transportConfigured:false});
+}));
+app.post("/v1/live/sessions/:id/end",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("UPDATE live_sessions SET status='ended',ended_at=now() WHERE id=$1 AND host_id=$2 AND status='live' RETURNING id",[req.params.id,req.player.sub]);
+  if(!result.rowCount)return res.status(403).json({error:"Only the host can end this stream."});
+  res.json({ok:true});
+}));
+
 server.on("upgrade",(request,socket,head)=>{
   const url=new URL(request.url,"http://localhost");const token=url.searchParams.get("token");const raceId=url.searchParams.get("raceId");
   try{const player=jwt.verify(token,JWT_SECRET,{issuer:"gdplus"});request.player=player;request.raceId=raceId;wss.handleUpgrade(request,socket,head,ws=>wss.emit("connection",ws,request));}
