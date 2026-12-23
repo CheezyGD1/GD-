@@ -16,6 +16,7 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
     CCLabelBMFont* m_content=nullptr;
     CCTextInputNode* m_name=nullptr;
     CCTextInputNode* m_friend=nullptr;
+    CCTextInputNode* m_sessionInput=nullptr;
     std::string m_token;
     std::string m_sessionId;
     int m_revision=0;
@@ -68,6 +69,18 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
         if(m_sessionId.empty()||id.size()!=36){status("Create/select a session and enter a friend's 36-character ID.");return;}
         send("POST","/v1/editor/sessions/"+m_sessionId+"/invites",CollabRequest::Invite,
             fmt::format(R"({{"playerId":"{}"}})",id));
+    }
+    void onUseSession(CCObject*) {
+        auto id=m_sessionInput?std::string(m_sessionInput->getString()):std::string();
+        if(id.size()!=36||id[8]!='-'||id[13]!='-'||id[18]!='-'||id[23]!='-'){
+            status("Enter a valid 36-character room ID from the list.");
+            return;
+        }
+        m_sessionId=id;
+        m_revision=0;
+        Mod::get()->setSavedValue("gdplus-editor-session-id",m_sessionId);
+        connectSocket();
+        status("Room selected. Open a level in the editor to sync it.");
     }
     void onDetails(CCObject*){
         if(m_sessionId.empty()){status("Create or refresh to select a collaboration.");return;}
@@ -154,12 +167,17 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
         m_content->setDimensions({370.f,145.f});m_mainLayer->addChildAtPosition(m_content,Anchor::Center,{-178.f,25.f});
         m_name=CCTextInputNode::create(155.f,22.f,"Session name","bigFont.fnt");
         m_friend=CCTextInputNode::create(190.f,22.f,"Friend GD+ ID","bigFont.fnt");
+        m_sessionInput=CCTextInputNode::create(220.f,22.f,"Room ID from list","bigFont.fnt");
+        auto savedRoom=Mod::get()->getSavedValue<std::string>("gdplus-editor-session-id","");
+        if(!savedRoom.empty())m_sessionInput->setString(savedRoom.c_str());
         m_mainLayer->addChildAtPosition(m_name,Anchor::Bottom,{-112.f,82.f});
         m_mainLayer->addChildAtPosition(m_friend,Anchor::Bottom,{105.f,82.f});
+        m_mainLayer->addChildAtPosition(m_sessionInput,Anchor::Bottom,{0.f,112.f});
         auto add=[this](char const* label,auto handler,float x,float y){
             auto item=CCMenuItemSpriteExtra::create(ButtonSprite::create(label,"goldFont.fnt","GJ_button_01.png",.5f),this,handler);
             m_buttonMenu->addChildAtPosition(item,Anchor::Bottom,{x,y});
         };
+        add("Use Room",menu_selector(CollabPopup::onUseSession),0.f,62.f);
         add("Refresh",menu_selector(CollabPopup::onRefresh),-145.f,35.f);
         add("Create",menu_selector(CollabPopup::onCreate),-48.f,35.f);
         add("Details",menu_selector(CollabPopup::onDetails),48.f,35.f);
