@@ -154,10 +154,18 @@ class RacePopup : public Popup {
             auto levelName = data["race"]["levelName"].asString();
             auto playersNow = data["race"]["players"].asArray();
             size_t playerCount = playersNow ? playersNow.unwrap().size() : 0;
+            std::string racerLines;
+            if (playersNow) {
+                for (auto const& player : playersNow.unwrap()) {
+                    auto name = player["name"].asString();
+                    auto progress = player["progress"].asInt();
+                    racerLines += fmt::format("\\n{}: {}%", name ? name.unwrap() : "Player", progress ? progress.unwrap() : 0);
+                }
+            }
             if (m_roomInfo) {
-                m_roomInfo->setString(fmt::format("ROOM: {}\nLEVEL: {}\nPLAYERS: {}/8\nSTATUS: {}",
+                m_roomInfo->setString(fmt::format("ROOM: {}\\nLEVEL: {}\\nPLAYERS: {}/8\\nSTATUS: {}{}",
                     m_roomId.substr(0, 8), levelName ? levelName.unwrap() : "Not selected",
-                    playerCount, raceStatus ? raceStatus.unwrap() : "waiting").c_str());
+                    playerCount, raceStatus ? raceStatus.unwrap() : "waiting", racerLines).c_str());
             }
             if (m_request == RequestKind::SetLevel) setStatus("Level saved. Get at least 2 racers, then start.");
             else if (m_request == RequestKind::StartRace) setStatus("Race started! Play the selected level in Geometry Dash.");
