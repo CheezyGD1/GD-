@@ -1,7 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/utils/web.hpp>
 #include <Geode/utils/async.hpp>
-#if !defined(GDPLUS_NO_WEBSOCKETS)
+#if !defined(GEODE_IS_IOS)
 #include <Geode/cocos/extensions/network/WebSocket.h>
 #endif
 #include <charconv>
@@ -14,7 +14,7 @@ using namespace geode::prelude;
 
 void showGDPlusFriendsPopup();
 
-#if defined(GDPLUS_NO_WEBSOCKETS)
+#if defined(GEODE_IS_IOS)
 class RaceSocketDelegate {};
 #else
 using RaceSocketDelegate = cocos2d::extension::WebSocket::Delegate;
@@ -26,7 +26,7 @@ enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, Histo
 
 class RacePopup : public Popup, public RaceSocketDelegate {
     async::TaskHolder<web::WebResponse> m_listener;
-#if !defined(GDPLUS_NO_WEBSOCKETS)
+#if !defined(GEODE_IS_IOS)
     cocos2d::extension::WebSocket* m_socket=nullptr;
 #endif
     CCLabelBMFont* m_status = nullptr;
@@ -71,7 +71,7 @@ class RacePopup : public Popup, public RaceSocketDelegate {
     }
 
     void connectRaceSocket() {
-#if defined(GDPLUS_NO_WEBSOCKETS)
+#if defined(GEODE_IS_IOS)
         setStatus("Race lobby connected. Live socket updates are unavailable on this iOS SDK; polling remains active.");
 #else
         if (m_token.empty() || m_roomId.empty()) return;
@@ -85,7 +85,7 @@ class RacePopup : public Popup, public RaceSocketDelegate {
         }
 #endif
     }
-#if !defined(GDPLUS_NO_WEBSOCKETS)
+#if !defined(GEODE_IS_IOS)
     void onOpen(cocos2d::extension::WebSocket*) override { setStatus("Connected to live race updates."); }
     void onMessage(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::Data const& message) override {
         if (!message.bytes || message.len <= 0) return;
@@ -100,7 +100,7 @@ class RacePopup : public Popup, public RaceSocketDelegate {
     }
 #endif
     ~RacePopup() override {
-#if !defined(GDPLUS_NO_WEBSOCKETS)
+#if !defined(GEODE_IS_IOS)
         if (m_socket) { m_socket->close(); delete m_socket; m_socket = nullptr; }
 #endif
     }

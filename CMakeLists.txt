@@ -17,12 +17,10 @@ add_subdirectory(${GEODE_SDK} geode)
 
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
 
-# The Geode iOS Docker SDK currently does not ship libwebsockets headers.
-# These two editor modules directly include Geode's Cocos WebSocket wrapper,
-# so omit them from iOS until the SDK image provides that dependency.
-if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    list(FILTER SOURCES EXCLUDE REGEX "/(CollabPopup|EditorSync)\\.cpp$")
-endif()
+# The current Geode Docker SDK images do not ship libwebsockets headers
+# for either target. Exclude modules that directly include the Cocos wrapper
+# until a supported cross-platform transport is integrated.
+list(FILTER SOURCES EXCLUDE REGEX "/(CollabPopup|EditorSync)\\.cpp$")
 
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
 
