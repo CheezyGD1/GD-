@@ -82,7 +82,7 @@ class SocialPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
         m_summary += fmt::format("\n{}: {}", name ? name.unwrap() : "Party member", body.unwrap());
         if (m_content) m_content->setString(m_summary.c_str());
     }
-    void onClose(cocos2d::extension::WebSocket*) override { m_socket = nullptr; status("Party realtime connection closed."); }
+    void onClose(cocos2d::extension::WebSocket*) override { status("Party realtime connection closed."); }
     void onError(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::ErrorCode) override { status("Party realtime connection error; chat refresh remains available."); }
     ~SocialPopup() override { if (m_socket) { m_socket->close(); delete m_socket; m_socket = nullptr; } }
     void loadMembers() {
