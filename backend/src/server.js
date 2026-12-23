@@ -123,6 +123,100 @@ app.delete("/v1/friends/:playerId",auth,asyncRoute(async(req,res)=>{
   await pool.query("DELETE FROM friendships WHERE player_a=LEAST($1::uuid,$2::uuid) AND player_b=GREATEST($1::uuid,$2::uuid)",[req.player.sub,target]);
   res.json({ok:true});
 }));
+async function requirePartyMember(partyId, playerId) {
+  const result=await pool.query("SELECT role FROM party_members WHERE party_id=$1 AND player_id=$2",[partyId,playerId]);
+  return result.rows[0] || null;
+}
+app.post("/v1/parties",auth,asyncRoute(async(req,res)=>{
+  const name=String(req.body?.name||"").trim().slice(0,32);
+  if(!name)return res.status(400).json({error:"Party name is required."});
+  const id=randomUUID();
+  await pool.query("INSERT INTO parties(id,name,owner_id) VALUES($1,$2,$3)",[id,name,req.player.sub]);
+  await pool.query("INSERT INTO party_members(party_id,player_id,role) VALUES($1,$2,'owner')",[id,req.player.sub]);
+  res.status(201).json({party:{id,name,ownerId:req.player.sub,members:[{id:req.player.sub,role:"owner"}]}});
+}));
+app.get("/v1/parties/me",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query(`SELECT p.id,p.name,p.owner_id,pm.role,
+    (SELECT count(*)::int FROM party_members allm WHERE allm.party_id=p.id) AS member_count
+    FROM party_members pm JOIN parties p ON p.id=pm.party_id
+    WHERE pm.player_id=$1 ORDER BY p.updated_at DESC`,[req.player.sub]);
+  res.json({parties:result.rows});
+}));
+app.post("/v1/parties/:id/invites",auth,asyncRoute(async(req,res)=>{
+  const member=await requirePartyMember(req.params.id,req.player.sub);
+  if(!member||!["owner","moderator"].includes(member.role))return res.status(403).json({error:"Only party owners and moderators can invite."});
+  const target=String(req.body?.playerId||"");
+  if(!/^[0-9a-f-]{36}$/i.test(target))return res.status(400).json({error:"Enter a valid player ID."});
+  const player=await pool.query("SELECT id FROM players WHERE id=$1",[target]);
+  if(!player.rowCount)return res.status(404).json({error:"Player not found."});
+  const existing=await pool.query("SELECT 1 FROM party_members WHERE party_id=$1 AND player_id=$2",[req.params.id,target]);
+  if(existing.rowCount)return res.status(409).json({error:"Player is already in this party."});
+  const inviteId=randomUUID();
+  await pool.query("INSERT INTO party_invites(id,party_id,sender_id,receiver_id) VALUES($1,$2,$3,$4)",[inviteId,req.params.id,req.player.sub,target]);
+  await pool.query("INSERT INTO notifications(player_id,type,title,body,reference_id) VALUES($1,'party_invite','Party invitation',$2,$3)",[target,"You were invited to a GD+ party.",inviteId]);
+  res.status(201).json({inviteId});
+}));
+app.get("/v1/party-invites",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query(`SELECT i.id,i.party_id,p.name,i.sender_id,s.display_name AS sender_name,i.created_at
+    FROM party_invites i JOIN parties p ON p.id=i.party_id JOIN players s ON s.id=i.sender_id
+    WHERE i.receiver_id=$1 AND i.status='pending' ORDER BY i.created_at DESC`,[req.player.sub]);
+  res.json({invites:result.rows});
+}));
+app.post("/v1/party-invites/:id/accept",auth,asyncRoute(async(req,res)=>{
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const invite=await client.query("SELECT party_id FROM party_invites WHERE id=$1 AND receiver_id=$2 AND status='pending' FOR UPDATE",[req.params.id,req.player.sub]);
+    if(!invite.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Invite not found."});}
+    const partyId=invite.rows[0].party_id;
+    const capacity=await client.query("SELECT count(*)::int AS n FROM party_members WHERE party_id=$1",[partyId]);
+    if(capacity.rows[0].n>=8){await client.query("ROLLBACK");return res.status(409).json({error:"Party is full."});}
+    await client.query("INSERT INTO party_members(party_id,player_id,role) VALUES($1,$2,'member') ON CONFLICT DO NOTHING",[partyId,req.player.sub]);
+    await client.query("UPDATE party_invites SET status='accepted',updated_at=now() WHERE id=$1",[req.params.id]);
+    await client.query("COMMIT");
+    res.json({ok:true,partyId});
+  }catch(err){await client.query("ROLLBACK");throw err;}finally{client.release();}
+}));
+app.post("/v1/party-invites/:id/decline",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("UPDATE party_invites SET status='declined',updated_at=now() WHERE id=$1 AND receiver_id=$2 AND status='pending' RETURNING id",[req.params.id,req.player.sub]);
+  if(!result.rowCount)return res.status(404).json({error:"Invite not found."});
+  res.json({ok:true});
+}));
+app.post("/v1/parties/:id/leave",auth,asyncRoute(async(req,res)=>{
+  const member=await requirePartyMember(req.params.id,req.player.sub);
+  if(!member)return res.status(404).json({error:"Party membership not found."});
+  if(member.role==="owner"){
+    const successor=await pool.query("SELECT player_id FROM party_members WHERE party_id=$1 AND player_id<>$2 ORDER BY joined_at LIMIT 1",[req.params.id,req.player.sub]);
+    if(successor.rowCount)await pool.query("UPDATE party_members SET role='owner' WHERE party_id=$1 AND player_id=$2",[req.params.id,successor.rows[0].player_id]);
+    else await pool.query("DELETE FROM parties WHERE id=$1",[req.params.id]);
+  }
+  await pool.query("DELETE FROM party_members WHERE party_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+  res.json({ok:true});
+}));
+app.get("/v1/parties/:id/messages",auth,asyncRoute(async(req,res)=>{
+  if(!await requirePartyMember(req.params.id,req.player.sub))return res.status(403).json({error:"Join the party to view chat."});
+  const result=await pool.query(`SELECT m.id,m.player_id,p.display_name AS name,m.body,m.created_at
+    FROM party_messages m JOIN players p ON p.id=m.player_id
+    WHERE m.party_id=$1 ORDER BY m.created_at DESC LIMIT 50`,[req.params.id]);
+  res.json({messages:result.rows.reverse()});
+}));
+app.post("/v1/parties/:id/messages",auth,asyncRoute(async(req,res)=>{
+  if(!await requirePartyMember(req.params.id,req.player.sub))return res.status(403).json({error:"Join the party to send messages."});
+  const body=String(req.body?.body||"").trim().slice(0,500);
+  if(!body)return res.status(400).json({error:"Message cannot be empty."});
+  const result=await pool.query("INSERT INTO party_messages(party_id,player_id,body) VALUES($1,$2,$3) RETURNING id,created_at",[req.params.id,req.player.sub,body]);
+  res.status(201).json({message:{id:result.rows[0].id,body,createdAt:result.rows[0].created_at}});
+}));
+app.get("/v1/notifications",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("SELECT id,type,title,body,reference_id,read_at,created_at FROM notifications WHERE player_id=$1 ORDER BY created_at DESC LIMIT 50",[req.player.sub]);
+  res.json({notifications:result.rows});
+}));
+app.patch("/v1/notifications/:id/read",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("UPDATE notifications SET read_at=COALESCE(read_at,now()) WHERE id=$1 AND player_id=$2 RETURNING id",[req.params.id,req.player.sub]);
+  if(!result.rowCount)return res.status(404).json({error:"Notification not found."});
+  res.json({ok:true});
+}));
+
 
 
 app.post("/v1/races",auth,asyncRoute(async(req,res)=>{
