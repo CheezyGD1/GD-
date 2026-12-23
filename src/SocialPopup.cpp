@@ -220,7 +220,7 @@ class SocialPopup : public Popup {
         m_mainLayer->addChildAtPosition(m_playerId,Anchor::Bottom,{91.f,82.f});
         m_chatInput=CCTextInputNode::create(235.f,22.f,"Party message","bigFont.fnt");
         m_mainLayer->addChildAtPosition(m_chatInput,Anchor::Bottom,{-85.f,47.f});
-        auto add=[this](char const* label, SEL_MenuHandler handler, float x, float y) {
+        auto add=[this](char const* label, auto handler, float x, float y) {
             auto item=CCMenuItemSpriteExtra::create(ButtonSprite::create(label,"goldFont.fnt","GJ_button_01.png",.52f),this,handler);
             m_buttonMenu->addChildAtPosition(item,Anchor::Bottom,{x,y});
         };
