@@ -9,7 +9,7 @@ void showGDPlusFriendsPopup();
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, History, RaceInvite, SetLevel, StartRace, RoomStatus, PollRoom };
+enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, History, RaceInvite, RaceInvites, AcceptRaceInvite, DeclineRaceInvite, SetLevel, StartRace, RoomStatus, PollRoom };
 
 class RacePopup : public Popup {
     EventListener<web::WebTask> m_listener;
@@ -19,6 +19,7 @@ class RacePopup : public Popup {
     CCTextInputNode* m_friendIdInput = nullptr;
     std::string m_token;
     std::string m_roomId;
+    std::string m_firstRaceInvite;
     RequestKind m_request = RequestKind::None;
     bool m_requestPending = false;
     int m_pendingLevelId = 0;
@@ -88,6 +89,18 @@ class RacePopup : public Popup {
         send("PATCH", "/v1/races/" + m_roomId + "/level", RequestKind::SetLevel, body);
     }
 
+    void onRaceInvites(CCObject*) {
+        if(m_token.empty())return ensureSession();
+        send("GET","/v1/race-invites",RequestKind::RaceInvites);
+    }
+    void onAcceptRaceInvite(CCObject*) {
+        if(m_firstRaceInvite.empty()){setStatus("No pending race invite. Refresh invites first.");return;}
+        send("POST","/v1/race-invites/"+m_firstRaceInvite+"/accept",RequestKind::AcceptRaceInvite,"{}");
+    }
+    void onDeclineRaceInvite(CCObject*) {
+        if(m_firstRaceInvite.empty()){setStatus("No pending race invite. Refresh invites first.");return;}
+        send("POST","/v1/race-invites/"+m_firstRaceInvite+"/decline",RequestKind::DeclineRaceInvite,"{}");
+    }
     void onInviteFriend(CCObject*) {
         if (m_token.empty() || m_roomId.empty() || !m_friendIdInput) return;
         auto id=std::string(m_friendIdInput->getString());
@@ -157,6 +170,32 @@ class RacePopup : public Popup {
             Mod::get()->setSavedValue("gdplus-race-token", m_token);
             ensureSession();
             return;
+        }
+
+        if (m_request == RequestKind::RaceInvites) {
+            auto invites=data["invites"].asArray();
+            m_firstRaceInvite.clear();
+            std::string summary="RACE INVITATIONS\\n\\n";
+            if(invites)for(auto const& invite:invites.unwrap()){
+                auto id=invite["id"].asString();auto sender=invite["sender_name"].asString();
+                auto level=invite["level_name"].asString();
+                if(m_firstRaceInvite.empty()&&id)m_firstRaceInvite=id.unwrap();
+                summary+=fmt::format("{} invited you — {}\\n",sender?sender.unwrap():"Friend",level?level.unwrap():"Level not selected");
+            }
+            if(!invites||invites.unwrap().empty())summary+="No pending race invitations.";
+            if(m_roomInfo)m_roomInfo->setString(summary.c_str());
+            setStatus(fmt::format("{} pending race invitation(s).",invites?invites.unwrap().size():0));
+            return;
+        }
+        if (m_request == RequestKind::AcceptRaceInvite) {
+            auto id=data["race"]["id"].asString();
+            if(id){m_roomId=id.unwrap();Mod::get()->setSavedValue("gdplus-race-room",m_roomId);}
+            m_firstRaceInvite.clear();
+            setStatus("Joined your friend's race lobby.");
+            return;
+        }
+        if (m_request == RequestKind::DeclineRaceInvite) {
+            m_firstRaceInvite.clear();setStatus("Race invitation declined.");return;
         }
 
         if (m_request == RequestKind::RaceInvite) {
@@ -260,7 +299,7 @@ class RacePopup : public Popup {
     }
 
     bool init() override {
-        if (!Popup::init(360.f, 285.f)) return false;
+        if (!Popup::init(360.f, 305.f)) return false;
         this->setTitle("GD+ RACE");
 
         m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
@@ -318,6 +357,18 @@ class RacePopup : public Popup {
             ButtonSprite::create("Invite Friend", "goldFont.fnt", "GJ_button_01.png", .58f),
             this, menu_selector(RacePopup::onInviteFriend));
         m_buttonMenu->addChildAtPosition(invite, Anchor::Bottom, {105.f, -18.f});
+        auto inbox = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Invites", "goldFont.fnt", "GJ_button_02.png", .52f),
+            this, menu_selector(RacePopup::onRaceInvites));
+        auto acceptInvite = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Accept", "goldFont.fnt", "GJ_button_01.png", .52f),
+            this, menu_selector(RacePopup::onAcceptRaceInvite));
+        auto declineInvite = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Decline", "goldFont.fnt", "GJ_button_04.png", .52f),
+            this, menu_selector(RacePopup::onDeclineRaceInvite));
+        m_buttonMenu->addChildAtPosition(inbox, Anchor::Bottom, {-105.f, -48.f});
+        m_buttonMenu->addChildAtPosition(acceptInvite, Anchor::Bottom, {0.f, -48.f});
+        m_buttonMenu->addChildAtPosition(declineInvite, Anchor::Bottom, {105.f, -48.f});
 
         m_listener.bind(this, &RacePopup::onTask);
         this->schedule(schedule_selector(RacePopup::onPoll), 3.f);
