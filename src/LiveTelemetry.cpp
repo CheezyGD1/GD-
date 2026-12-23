@@ -1,4 +1,5 @@
 #include <Geode/Geode.hpp>
+#include <algorithm>
 #include <Geode/modify/PlayerObject.hpp>
 #include <Geode/utils/web.hpp>
 #include <string>
