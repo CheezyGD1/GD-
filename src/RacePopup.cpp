@@ -18,6 +18,7 @@ class RacePopup : public Popup {
     std::string m_roomId;
     RequestKind m_request = RequestKind::None;
     bool m_requestPending = false;
+    int m_pendingLevelId = 0;
 
     void setStatus(std::string const& text) {
         if (m_status) m_status->setString(text.c_str());
@@ -72,6 +73,7 @@ class RacePopup : public Popup {
             setStatus("Enter a valid numeric Geometry Dash level ID.");
             return;
         }
+        m_pendingLevelId = levelId;
         auto body = fmt::format(R"({{"levelId":{} ,"levelName":"Level #{}"}})", levelId, levelId);
         send("PATCH", "/v1/races/" + m_roomId + "/level", RequestKind::SetLevel, body);
     }
@@ -135,7 +137,10 @@ class RacePopup : public Popup {
 
         if (m_request == RequestKind::QuickMatch || m_request == RequestKind::CreateRoom) {
             auto id = data["race"]["id"].asString();
-            if (id) m_roomId = id.unwrap();
+            if (id) {
+                m_roomId = id.unwrap();
+                Mod::get()->setSavedValue("gdplus-race-room", m_roomId);
+            }
             auto status = data["race"]["status"].asString();
             auto count = data["race"]["players"].asArray();
             size_t players = count ? count.unwrap().size() : 0;
@@ -143,6 +148,7 @@ class RacePopup : public Popup {
                 m_roomInfo->setString(fmt::format("ROOM: {}\nPLAYERS: {}/8\nSTATUS: {}",
                     m_roomId.substr(0, 8), players, status ? status.unwrap() : "waiting").c_str());
             }
+            Mod::get()->setSavedValue("gdplus-race-status", std::string("waiting"));
             setStatus(m_request == RequestKind::CreateRoom
                 ? "Room created. Waiting for racers."
                 : "Matchmaking complete. Waiting for another racer.");
@@ -167,7 +173,11 @@ class RacePopup : public Popup {
                     m_roomId.substr(0, 8), levelName ? levelName.unwrap() : "Not selected",
                     playerCount, raceStatus ? raceStatus.unwrap() : "waiting", racerLines).c_str());
             }
-            if (m_request == RequestKind::SetLevel) setStatus("Level saved. Get at least 2 racers, then start.");
+            if (raceStatus) Mod::get()->setSavedValue("gdplus-race-status", raceStatus.unwrap());
+            if (m_request == RequestKind::SetLevel) {
+                Mod::get()->setSavedValue("gdplus-race-level", m_pendingLevelId);
+                setStatus("Level saved. Get at least 2 racers, then start.");
+            }
             else if (m_request == RequestKind::StartRace) setStatus("Race started! Play the selected level in Geometry Dash.");
             else if (m_request == RequestKind::RoomStatus) setStatus("Room refreshed.");
             return;
