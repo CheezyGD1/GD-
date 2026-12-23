@@ -327,7 +327,6 @@ class SocialPopup : public Popup, public PartySocketDelegate {
         add("Kick",menu_selector(SocialPopup::onKick),48.f,-53.f);
         add("Members",menu_selector(SocialPopup::onMembers),145.f,-53.f);
         add("Read New",menu_selector(SocialPopup::onRead),0.f,-82.f);
-        m_listener.bind(this,&SocialPopup::onTask);
         refresh();
         this->schedule(schedule_selector(SocialPopup::onChatPoll), 5.f);
         return true;
