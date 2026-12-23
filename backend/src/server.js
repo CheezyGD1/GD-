@@ -293,7 +293,8 @@ app.post("/v1/parties/:id/messages",auth,asyncRoute(async(req,res)=>{
   const body=String(req.body?.body||"").trim().slice(0,500);
   if(!body)return res.status(400).json({error:"Message cannot be empty."});
   const result=await pool.query("INSERT INTO party_messages(party_id,player_id,body) VALUES($1,$2,$3) RETURNING id,created_at",[req.params.id,req.player.sub,body]);
-  const message={id:result.rows[0].id,partyId:req.params.id,playerId:req.player.sub,body,createdAt:result.rows[0].created_at};
+  const sender=await pool.query("SELECT display_name FROM players WHERE id=$1",[req.player.sub]);
+  const message={id:result.rows[0].id,partyId:req.params.id,playerId:req.player.sub,name:sender.rows[0]?.display_name||"Player",body,createdAt:result.rows[0].created_at};
   broadcastParty(req.params.id,"party.message",message);
   res.status(201).json({message});
 }));
