@@ -655,6 +655,68 @@ app.post("/v1/editor/sessions/:id/close",auth,asyncRoute(async(req,res)=>{
   res.json({ok:true});
 }));
 
+
+app.get("/v1/editor/sessions/:id/history",auth,asyncRoute(async(req,res)=>{
+  const member=await pool.query("SELECT 1 FROM editor_session_members WHERE session_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+  if(!member.rowCount)return res.status(403).json({error:"You are not in this collaboration."});
+  const before=Math.max(0,Number(req.query.before)||Number.MAX_SAFE_INTEGER);
+  const result=await pool.query("SELECT o.revision,o.player_id,p.display_name AS author,o.operation,o.created_at FROM editor_operations o JOIN players p ON p.id=o.player_id WHERE o.session_id=$1 AND o.revision<$2 ORDER BY o.revision DESC LIMIT 50",[req.params.id,before]);
+  res.json({history:result.rows});
+}));
+app.post("/v1/editor/sessions/:id/restore/:revision",auth,asyncRoute(async(req,res)=>{
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const session=await client.query("SELECT revision,status FROM editor_sessions WHERE id=$1 FOR UPDATE",[req.params.id]);
+    const member=await client.query("SELECT role FROM editor_session_members WHERE session_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+    if(!session.rowCount||session.rows[0].status!=="open"){await client.query("ROLLBACK");return res.status(404).json({error:"Collaboration is closed."});}
+    if(!member.rowCount||!["owner","editor"].includes(member.rows[0].role)){await client.query("ROLLBACK");return res.status(403).json({error:"You cannot restore this collaboration."});}
+    const target=await client.query("SELECT operation FROM editor_operations WHERE session_id=$1 AND revision=$2 AND operation->>'type'='snapshot'",[req.params.id,req.params.revision]);
+    if(!target.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Snapshot revision not found."});}
+    const revision=Number(session.rows[0].revision)+1;
+    const operation={...target.rows[0].operation,restoredFrom:Number(req.params.revision),type:"snapshot"};
+    await client.query("INSERT INTO editor_operations(session_id,revision,player_id,operation) VALUES($1,$2,$3,$4)",[req.params.id,revision,req.player.sub,JSON.stringify(operation)]);
+    await client.query("UPDATE editor_sessions SET revision=$2,updated_at=now() WHERE id=$1",[req.params.id,revision]);
+    await client.query("COMMIT");
+    broadcastEditor(req.params.id,"editor.operation",{revision,playerId:req.player.sub,operation});
+    res.status(201).json({revision,restoredFrom:Number(req.params.revision),operation});
+  }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
+}));
+app.get("/v1/editor/sessions/:id/chat",auth,asyncRoute(async(req,res)=>{
+  const member=await pool.query("SELECT 1 FROM editor_session_members WHERE session_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+  if(!member.rowCount)return res.status(403).json({error:"You are not in this collaboration."});
+  const result=await pool.query("SELECT c.id,c.body,c.created_at,p.id AS player_id,p.display_name AS name FROM editor_session_chat c JOIN players p ON p.id=c.player_id WHERE c.session_id=$1 ORDER BY c.created_at DESC LIMIT 50",[req.params.id]);
+  res.json({messages:result.rows.reverse()});
+}));
+app.post("/v1/editor/sessions/:id/chat",auth,asyncRoute(async(req,res)=>{
+  const body=String(req.body?.body||"").trim().slice(0,500);
+  if(!body)return res.status(400).json({error:"Message cannot be empty."});
+  const member=await pool.query("SELECT 1 FROM editor_session_members WHERE session_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+  if(!member.rowCount)return res.status(403).json({error:"You are not in this collaboration."});
+  const result=await pool.query("INSERT INTO editor_session_chat(session_id,player_id,body) VALUES($1,$2,$3) RETURNING id,created_at",[req.params.id,req.player.sub,body]);
+  const message={id:result.rows[0].id,playerId:req.player.sub,name:req.player.name,body,createdAt:result.rows[0].created_at};
+  broadcastEditor(req.params.id,"editor.chat",message);
+  res.status(201).json({message});
+}));
+app.patch("/v1/editor/sessions/:id/members/:playerId",auth,asyncRoute(async(req,res)=>{
+  const role=String(req.body?.role||"");
+  if(!["editor","viewer"].includes(role))return res.status(400).json({error:"Role must be editor or viewer."});
+  const owner=await pool.query("SELECT 1 FROM editor_sessions WHERE id=$1 AND owner_id=$2 AND status='open'",[req.params.id,req.player.sub]);
+  if(!owner.rowCount)return res.status(403).json({error:"Only the owner can change member roles."});
+  const changed=await pool.query("UPDATE editor_session_members SET role=$3 WHERE session_id=$1 AND player_id=$2 AND role<>'owner' RETURNING player_id,role",[req.params.id,req.params.playerId,role]);
+  if(!changed.rowCount)return res.status(404).json({error:"Member not found."});
+  broadcastEditor(req.params.id,"editor.member.role",changed.rows[0]);
+  res.json({member:changed.rows[0]});
+}));
+app.delete("/v1/editor/sessions/:id/members/me",auth,asyncRoute(async(req,res)=>{
+  const owner=await pool.query("SELECT owner_id FROM editor_sessions WHERE id=$1 AND status='open'",[req.params.id]);
+  if(!owner.rowCount)return res.status(404).json({error:"Collaboration not found."});
+  if(owner.rows[0].owner_id===req.player.sub)return res.status(409).json({error:"The owner must close the room instead of leaving."});
+  await pool.query("DELETE FROM editor_session_members WHERE session_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+  broadcastEditor(req.params.id,"editor.member.left",{playerId:req.player.sub});
+  res.json({ok:true});
+}));
+
 app.post("/v1/live/sessions",auth,asyncRoute(async(req,res)=>{
   const title=String(req.body?.title||"GD+ Live").trim().slice(0,100);
   const playbackUrl=req.body?.playbackUrl?safeMediaUrl(req.body.playbackUrl):null;
@@ -717,7 +779,19 @@ wss.on("connection",async(ws,request)=>{
       if(!session.rowCount){ws.close(1008,"Collaboration is closed");return;}
       ws.send(JSON.stringify({event:"editor.ready",data:{sessionId:editorSessionId,revision:Number(session.rows[0].revision)}}));
     }
-    ws.on("message",raw=>{try{const msg=JSON.parse(raw.toString());if(msg.event==="ping")ws.send(JSON.stringify({event:"pong",data:{at:Date.now()}}));}catch{}});
+    ws.on("message",raw=>{
+      try{
+        const msg=JSON.parse(raw.toString());
+        if(msg.event==="ping"){ws.send(JSON.stringify({event:"pong",data:{at:Date.now()}}));return;}
+        if(!ws.editorSessionId)return;
+        const data=msg.data&&typeof msg.data==="object"?msg.data:{};
+        if(msg.event==="editor.cursor"||msg.event==="editor.selection"){
+          const x=Number(data.x),y=Number(data.y);
+          if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>100000||Math.abs(y)>100000)return;
+          broadcastEditor(ws.editorSessionId,msg.event,{playerId:player.sub,name:player.name,x,y,objectIds:Array.isArray(data.objectIds)?data.objectIds.slice(0,100).map(v=>String(v).slice(0,80)):[]});
+        }
+      }catch{}
+    });
   } catch { ws.close(1011,"Unable to authorize channel"); }
 });
 app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:"GD+ service error"});});
