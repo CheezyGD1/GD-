@@ -65,3 +65,10 @@ Apply the additive party and notification tables in `schema.sql` before using th
 - Live directory: create/list/join/end session metadata. Actual stream transport is not configured.
 - Party WebSocket: connect with `?partyId=<id>&token=<jwt>`; party messages are broadcast as `party.message` events. REST polling remains supported.
 - Watch accepts externally hosted HTTPS video URLs. Direct binary uploads and transcoding are not configured.
+
+
+### Private video file uploads
+- `POST /v1/watch/upload-url` accepts `contentType` (MP4, WebM, or MOV) and `size` (1–104857600 bytes). It returns a short-lived signed PUT URL, object key, and required headers.
+- Upload the binary with the returned method/URL/headers, then create a Watch post with `objectKey` and a title at `POST /v1/watch/posts`.
+- Feed and saved-post responses return short-lived signed GET URLs for private Neon Object Storage objects.
+- The storage bucket is private. The API signs each upload/download; the native GD+ screen currently posts external HTTPS URLs and does not yet include the iOS binary file picker.
