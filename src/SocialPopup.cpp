@@ -1,10 +1,19 @@
 #include <Geode/Geode.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/utils/async.hpp>
+#if !defined(GEODE_IS_IOS)
 #include <Geode/cocos/extensions/network/WebSocket.h>
+#endif
 #include <string>
 #include <vector>
 
 using namespace geode::prelude;
+
+#if defined(GEODE_IS_IOS)
+class PartySocketDelegate {};
+#else
+using PartySocketDelegate = cocos2d::extension::WebSocket::Delegate;
+#endif
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
@@ -20,9 +29,11 @@ std::string jsonEscape(std::string value) {
     return out;
 }
 
-class SocialPopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
-    EventListener<web::WebTask> m_listener;
+class SocialPopup : public Popup, public PartySocketDelegate {
+    async::TaskHolder<web::WebResponse> m_listener;
+#if !defined(GEODE_IS_IOS)
     cocos2d::extension::WebSocket* m_socket = nullptr;
+#endif
     CCLabelBMFont* m_status = nullptr;
     CCLabelBMFont* m_content = nullptr;
     CCTextInputNode* m_partyName = nullptr;
@@ -45,11 +56,11 @@ class SocialPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
         web::WebRequest request;
         request.header("Accept", "application/json");
         if (!m_token.empty()) request.header("Authorization", "Bearer " + m_token);
-        if (method == "GET") m_listener.setFilter(request.get(std::string(API) + path));
+        if (method == "GET") m_listener.spawn(request.get(std::string(API) + path), [this](web::WebResponse response) { onTask(std::move(response)); });
         else {
             request.header("Content-Type", "application/json");
             if (!body.empty()) request.bodyString(body);
-            m_listener.setFilter(request.send(method, std::string(API) + path));
+            m_listener.spawn(request.send(method, std::string(API) + path), [this](web::WebResponse response) { onTask(std::move(response)); });
         }
         status("Connecting...");
     }
@@ -64,27 +75,46 @@ class SocialPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
     void loadInvites() { send("GET", "/v1/party-invites", SocialRequest::Invites); }
     void loadNotifications() { send("GET", "/v1/notifications", SocialRequest::Notifications); }
     void connectPartySocket() {
+#if defined(GEODE_IS_IOS)
+        status("Party connected. Live chat updates are unavailable on this iOS SDK; chat refresh remains active.");
+#else
         if (m_partyId.empty() || m_token.empty()) return;
         if (m_socket) { m_socket->close(); delete m_socket; m_socket = nullptr; }
         auto url = std::string("wss://gdplus-race-api.onrender.com/?partyId=") + m_partyId + "&token=" + m_token;
         m_socket = new cocos2d::extension::WebSocket();
-        if (!m_socket->init(*this, url)) { delete m_socket; m_socket = nullptr; status("Realtime chat unavailable; manual refresh still works."); }
+        if (!m_socket->init(*this, url)) {
+            delete m_socket;
+            m_socket = nullptr;
+            status("Realtime chat unavailable; manual refresh still works.");
+        }
+#endif
     }
+#if !defined(GEODE_IS_IOS)
     void onOpen(cocos2d::extension::WebSocket*) override { status("Party realtime connection ready."); }
     void onMessage(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::Data const& message) override {
         if (!message.bytes || message.len <= 0) return;
         auto parsed = matjson::parse(std::string(message.bytes, static_cast<size_t>(message.len)));
         if (!parsed) return;
-        auto data = parsed.unwrap(); auto event = data["event"].asString();
+        auto data = parsed.unwrap();
+        auto event = data["event"].asString();
         if (!event || event.unwrap() != "party.message") return;
-        auto payload = data["data"]; auto body = payload["body"].asString(); if (!body) return;
+        auto payload = data["data"];
+        auto body = payload["body"].asString();
+        if (!body) return;
         auto name = payload["name"].asString();
-        m_summary += fmt::format("\n{}: {}", name ? name.unwrap() : "Party member", body.unwrap());
+        m_summary += fmt::format("\\n{}: {}", name ? name.unwrap() : "Party member", body.unwrap());
         if (m_content) m_content->setString(m_summary.c_str());
     }
     void onClose(cocos2d::extension::WebSocket*) override { status("Party realtime connection closed."); }
-    void onError(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::ErrorCode) override { status("Party realtime connection error; chat refresh remains available."); }
-    ~SocialPopup() override { if (m_socket) { m_socket->close(); delete m_socket; m_socket = nullptr; } }
+    void onError(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::ErrorCode) override {
+        status("Party realtime connection error; chat refresh remains available.");
+    }
+#endif
+    ~SocialPopup() override {
+#if !defined(GEODE_IS_IOS)
+        if (m_socket) { m_socket->close(); delete m_socket; m_socket = nullptr; }
+#endif
+    }
     void loadMembers() {
         if (m_partyId.empty()) { status("Create or join a party first."); return; }
         send("GET", "/v1/parties/" + m_partyId + "/members", SocialRequest::PartyMembers);
@@ -147,13 +177,10 @@ class SocialPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
         if (m_firstUnread.empty()) { status("No unread notifications."); return; }
         send("PATCH", "/v1/notifications/" + m_firstUnread + "/read", SocialRequest::ReadNotification);
     }
-    void onTask(web::WebTask::Event* event) {
+    void onTask(web::WebResponse response) {
         m_pending = false;
-        if (event->isCancelled()) { status("Request cancelled."); return; }
-        auto response = event->getValue();
-        if (!response) { status("No server response."); return; }
-        if (!response->ok()) { status(fmt::format("Server error ({})", response->code())); return; }
-        auto parsed = response->json();
+        if (!response.ok()) { status(fmt::format("Server error ({})", response.code())); return; }
+        auto parsed = response.json();
         if (!parsed) { status("Couldn't read server response."); return; }
         auto data = parsed.unwrap();
         switch (m_request) {
