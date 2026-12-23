@@ -1,6 +1,7 @@
 #include "TemplateStore.hpp"
 
 #include <Geode/Geode.hpp>
+#include <Geode/modify/EditorUI.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
 #include <algorithm>
