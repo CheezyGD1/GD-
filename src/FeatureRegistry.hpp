@@ -19,7 +19,7 @@ struct FeatureInfo {
 };
 
 inline constexpr std::array<FeatureInfo, 9> FEATURES{{
-    {"GD+ Hub", FeatureStatus::InProgress, "Main-menu entry point; full navigable hub is still being built."},
+    {"GD+ Hub", FeatureStatus::InProgress, "Native hub popup navigates to Friends, Social, and Race; Watch and Creator sections remain unfinished."},
     {"Friends", FeatureStatus::InProgress, "Native friend list, online presence, friend requests, and shareable GD+ IDs; search and profiles remain unfinished."},
     {"Parties", FeatureStatus::InProgress, "Native party screen supports creation, invite acceptance/decline, friend invites, leaving, and stored text chat."},
     {"Party Voice", FeatureStatus::Planned, "Optional mobile voice with mute and permission controls."},
