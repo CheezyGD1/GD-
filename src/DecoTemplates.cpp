@@ -210,8 +210,9 @@ class DecoTemplatesPopup : public Popup {
                 bool ok = gdplus::templates::importFile(*picked, message);
                 Notification::create(message, ok ? NotificationIcon::Success : NotificationIcon::Warning)->show();
                 if (ok) {
-                    self->m_page = 0;
-                    self->m_selected = static_cast<int>(gdplus::templates::load().size()) - 1;
+                    auto count = static_cast<int>(gdplus::templates::load().size());
+                    self->m_selected = count - 1;
+                    self->m_page = std::max(0, self->m_selected / PAGE_SIZE);
                 }
                 self->refresh();
             }
@@ -242,6 +243,9 @@ class DecoTemplatesPopup : public Popup {
             return;
         }
         Notification::create(message, NotificationIcon::Success)->show();
+        m_items = gdplus::templates::load();
+        m_selected = static_cast<int>(m_items.size()) - 1;
+        m_page = std::max(0, m_selected / PAGE_SIZE);
         refresh();
     }
 
