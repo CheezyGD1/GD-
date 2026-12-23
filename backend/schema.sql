@@ -209,3 +209,20 @@ ALTER TABLE players ADD COLUMN IF NOT EXISTS status_message VARCHAR(80) NOT NULL
 ALTER TABLE players ADD COLUMN IF NOT EXISTS activity VARCHAR(24) NOT NULL DEFAULT 'online';
 ALTER TABLE players ADD COLUMN IF NOT EXISTS profile_visibility VARCHAR(12) NOT NULL DEFAULT 'friends';
 ALTER TABLE players ADD COLUMN IF NOT EXISTS current_level_id BIGINT;
+
+CREATE TABLE IF NOT EXISTS creator_playlists (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  title VARCHAR(80) NOT NULL,
+  description VARCHAR(500) NOT NULL DEFAULT '',
+  visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','unlisted')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS creator_playlist_posts (
+  playlist_id UUID NOT NULL REFERENCES creator_playlists(id) ON DELETE CASCADE,
+  post_id UUID NOT NULL REFERENCES creator_posts(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL DEFAULT 0,
+  added_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY(playlist_id,post_id)
+);
+CREATE INDEX IF NOT EXISTS creator_playlist_posts_order_idx ON creator_playlist_posts(playlist_id,position,added_at);
