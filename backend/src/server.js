@@ -810,8 +810,10 @@ app.post("/v1/live/sessions/:id/telemetry",auth,asyncRoute(async(req,res)=>{
   if(tap){
     const x=Number(tap.x),y=Number(tap.y);
     if(!Number.isFinite(x)||!Number.isFinite(y)||x<0||x>1||y<0||y>1)return res.status(400).json({error:"Tap coordinates must be normalized from 0 to 1."});
-    if(times.length>=30)return res.status(429).json({error:"Telemetry rate limit reached."});
-    times.push(now);tapData={x,y,at:now};
+    const count=Math.max(1,Math.min(10,Number(req.body?.tapCount)||1));
+    if(times.length+count>30)return res.status(429).json({error:"Telemetry rate limit reached."});
+    for(let i=0;i<count;i++)times.push(now);
+    tapData={x,y,at:now};
   }
   liveHttpTapTimes.set(key,times);
   const payload={playerId:req.player.sub,name:req.player.name,device,iconType,iconId,cps:times.length,tap:tapData};
