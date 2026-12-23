@@ -56,3 +56,12 @@ Apply the additive party and notification tables in `schema.sql` before using th
 
 ### Race history
 - `GET /v1/races/history` — authenticated player's completed race history (latest 25) and aggregate races, wins, finishes, average attempts, and best progress.
+
+
+### Additional GD+ APIs
+- Race invitations: `POST /v1/races/:id/invites`, `GET /v1/race-invites`, and accept/decline endpoints under `/v1/race-invites/:id`.
+- Watch: `POST /v1/watch/posts`, `GET /v1/watch/feed`, post like/unlike, comments, save, saved feed, reports, creator profile, and follow/unfollow endpoints.
+- Editor collaboration: create/list sessions, friend invites, session details, ordered operation retrieval, optimistic revisioned operation writes, and owner close.
+- Live directory: create/list/join/end session metadata. Actual stream transport is not configured.
+- Party WebSocket: connect with `?partyId=<id>&token=<jwt>`; party messages are broadcast as `party.message` events. REST polling remains supported.
+- Watch accepts externally hosted HTTPS video URLs. Direct binary uploads and transcoding are not configured.
