@@ -53,7 +53,7 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
         if(revision&&revision.unwrap()>m_revision)m_revision=revision.unwrap();
         status(fmt::format("Live collaboration update received (revision {}).",m_revision));
     }
-    void onClose(cocos2d::extension::WebSocket*) override {m_socket=nullptr;status("Realtime editor sync disconnected.");}
+    void onClose(cocos2d::extension::WebSocket*) override {status("Realtime editor sync disconnected.");}
     void onError(cocos2d::extension::WebSocket*,cocos2d::extension::WebSocket::ErrorCode) override {status("Realtime sync error; Sync Log remains available.");}
     ~CollabPopup() override {if(m_socket){m_socket->close();delete m_socket;m_socket=nullptr;}}
     void list(){send("GET","/v1/editor/sessions",CollabRequest::List);}
