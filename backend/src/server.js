@@ -75,7 +75,7 @@ app.get("/v1/players/search",auth,asyncRoute(async(req,res)=>{
 app.get("/v1/friends",auth,asyncRoute(async(req,res)=>{
   const result=await pool.query(`SELECT p.id,p.display_name,p.last_seen_at
     FROM friendships f JOIN players p ON p.id=CASE WHEN f.player_a=$1 THEN f.player_b ELSE f.player_a END
-    WHERE f.player_a=$1 OR f.player_b=$1 ORDER BY p.display_name`,[req.player.sub]);
+    WHERE f.player_a=$1 OR f.player_b=$1 ORDER BY (p.last_seen_at > now() - interval '90 seconds') DESC, p.display_name`,[req.player.sub]);
   const incoming=await pool.query(`SELECT fr.id,p.id AS player_id,p.display_name
     FROM friend_requests fr JOIN players p ON p.id=fr.sender_id
     WHERE fr.receiver_id=$1 AND fr.status='pending' ORDER BY fr.created_at DESC`,[req.player.sub]);
@@ -146,7 +146,12 @@ app.post("/v1/races/quick-match",auth,asyncRoute(async(req,res)=>{
       WHERE r.status='waiting' AND r.level_id IS NOT DISTINCT FROM $1
       AND (SELECT count(*) FROM race_players rp WHERE rp.race_id=r.id)<r.max_players
       AND NOT EXISTS(SELECT 1 FROM race_players mine WHERE mine.race_id=r.id AND mine.player_id=$2)
-      ORDER BY r.created_at FOR UPDATE SKIP LOCKED LIMIT 1`,[req.body?.levelId ?? null,player.id]);
+      ORDER BY CASE WHEN EXISTS (
+        SELECT 1 FROM race_players existing
+        JOIN friendships f ON (f.player_a=LEAST(existing.player_id,$2::uuid) AND f.player_b=GREATEST(existing.player_id,$2::uuid))
+        WHERE existing.race_id=r.id
+      ) THEN 0 ELSE 1 END, r.created_at
+      FOR UPDATE OF r SKIP LOCKED LIMIT 1`,[req.body?.levelId ?? null,player.id]);
     let raceId;
     if(found.rowCount){raceId=found.rows[0].id;await client.query("INSERT INTO race_players(race_id,player_id) VALUES($1,$2)",[raceId,player.id]);}
     else {raceId=randomUUID();await client.query("INSERT INTO races(id,status,host_id,level_id,level_name) VALUES($1,'waiting',$2,$3,$4)",[raceId,player.id,req.body?.levelId ?? null,String(req.body?.levelName||"Choose a level").slice(0,100)]);await client.query("INSERT INTO race_players(race_id,player_id) VALUES($1,$2)",[raceId,player.id]);}
