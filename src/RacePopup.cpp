@@ -142,7 +142,7 @@ class RacePopup : public Popup {
             }
             m_token = token.unwrap();
             Mod::get()->setSavedValue("gdplus-race-token", m_token);
-            loadRooms();
+            ensureSession();
             return;
         }
 
