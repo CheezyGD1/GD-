@@ -5,6 +5,8 @@ import pg from "pg";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { WebSocketServer } from "ws";
+import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 const { Pool } = pg;
 const app = express();
@@ -13,6 +15,9 @@ const wss = new WebSocketServer({ noServer: true });
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, max: 5 });
 const PORT = Number(process.env.PORT || 10000);
 const JWT_SECRET = process.env.JWT_SECRET;
+const MEDIA_BUCKET = process.env.MEDIA_BUCKET || "";
+const mediaReady = Boolean(process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY && process.env.AWS_ENDPOINT_URL_S3 && MEDIA_BUCKET);
+const s3 = mediaReady ? new S3Client({region:process.env.AWS_REGION||"us-east-2",endpoint:process.env.AWS_ENDPOINT_URL_S3,forcePathStyle:true,credentials:{accessKeyId:process.env.AWS_ACCESS_KEY_ID,secretAccessKey:process.env.AWS_SECRET_ACCESS_KEY}}) : null;
 if (!process.env.DATABASE_URL || !JWT_SECRET) throw new Error("DATABASE_URL and JWT_SECRET are required");
 
 app.use(cors({ origin: process.env.ALLOWED_ORIGIN?.split(",") || "*"}));
@@ -435,22 +440,35 @@ app.get("/v1/creators/:playerId",auth,asyncRoute(async(req,res)=>{
   if(!profile.rowCount)return res.status(404).json({error:"Creator not found."});
   res.json({creator:profile.rows[0]});
 }));
+app.post("/v1/watch/upload-url",auth,asyncRoute(async(req,res)=>{
+  if(!mediaReady)return res.status(503).json({error:"Video storage is not configured."});
+  const type=String(req.body?.contentType||"");
+  const bytes=Number(req.body?.size);
+  const extensions={"video/mp4":"mp4","video/webm":"webm","video/quicktime":"mov"};
+  if(!extensions[type]||!Number.isSafeInteger(bytes)||bytes<1||bytes>100*1024*1024)return res.status(400).json({error:"Use MP4, WebM, or MOV video up to 100 MB."});
+  const key=req.player.sub+"/"+randomUUID()+"."+extensions[type];
+  const command=new PutObjectCommand({Bucket:MEDIA_BUCKET,Key:key,ContentType:type,ContentLength:bytes});
+  const uploadUrl=await getSignedUrl(s3,command,{expiresIn:600});
+  res.json({uploadUrl,objectKey:key,method:"PUT",headers:{"Content-Type":type,"Content-Length":String(bytes)},expiresIn:600});
+}));
 app.post("/v1/watch/posts",auth,asyncRoute(async(req,res)=>{
   const title=String(req.body?.title||"").trim().slice(0,100);
   const description=String(req.body?.description||"").trim().slice(0,1000);
   const mediaUrl=safeMediaUrl(req.body?.mediaUrl);
+  const objectKey=String(req.body?.objectKey||"");
+  const storedMedia=objectKey.startsWith(req.player.sub+"/") && /^[a-f0-9-]{36}\\/(?:[a-f0-9-]{36})\\.(?:mp4|webm|mov)$/i.test(objectKey) ? "neon://"+objectKey : mediaUrl;
   const mediaType=req.body?.mediaType==="clip"?"clip":"video";
   const visibility=req.body?.visibility==="unlisted"?"unlisted":"public";
-  if(title.length<2||!mediaUrl)return res.status(400).json({error:"A title and secure HTTPS media URL are required. Direct file uploads are not enabled on this service yet."});
+  if(title.length<2||!storedMedia)return res.status(400).json({error:"A title and a valid HTTPS URL or completed GD+ upload are required."});
   const count=await pool.query("SELECT count(*)::int AS n FROM creator_posts WHERE player_id=$1 AND created_at>now()-interval '24 hours'",[req.player.sub]);
   if(count.rows[0].n>=10)return res.status(429).json({error:"Daily post limit reached."});
-  const result=await pool.query("INSERT INTO creator_posts(player_id,title,description,media_url,media_type,visibility) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,created_at",[req.player.sub,title,description,mediaUrl,mediaType,visibility]);
-  res.status(201).json({post:{id:result.rows[0].id,title,description,mediaUrl,mediaType,createdAt:result.rows[0].created_at}});
+  const result=await pool.query("INSERT INTO creator_posts(player_id,title,description,media_url,media_type,visibility) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,created_at",[req.player.sub,title,description,storedMedia,mediaType,visibility]);
+  res.status(201).json({post:{id:result.rows[0].id,title,description,mediaUrl:storedMedia.startsWith("neon://")?"uploaded":storedMedia,mediaType,createdAt:result.rows[0].created_at}});
 }));
 app.get("/v1/watch/feed",auth,asyncRoute(async(req,res)=>{
   const cursor=String(req.query.cursor||"");
   const result=await pool.query("SELECT cp.id,cp.title,cp.description,cp.media_url,cp.media_type,cp.created_at,p.id AS creator_id,p.display_name AS creator_name,(SELECT count(*)::int FROM creator_post_likes l WHERE l.post_id=cp.id) AS likes,(SELECT count(*)::int FROM creator_comments c WHERE c.post_id=cp.id) AS comments,EXISTS(SELECT 1 FROM creator_post_likes l WHERE l.post_id=cp.id AND l.player_id=$1) AS liked,EXISTS(SELECT 1 FROM creator_saves s WHERE s.post_id=cp.id AND s.player_id=$1) AS saved FROM creator_posts cp JOIN players p ON p.id=cp.player_id WHERE cp.removed_at IS NULL AND cp.visibility='public' AND ($2='' OR cp.created_at<$2::timestamptz) ORDER BY cp.created_at DESC LIMIT 30",[req.player.sub,cursor]);
-  res.json({posts:result.rows,nextCursor:result.rows.length?result.rows[result.rows.length-1].created_at:null});
+  const posts=await Promise.all(result.rows.map(async post=>({...post,media_url:post.media_url.startsWith("neon://")&&mediaReady?await getSignedUrl(s3,new GetObjectCommand({Bucket:MEDIA_BUCKET,Key:post.media_url.slice(7)}),{expiresIn:3600}):post.media_url})));\n  res.json({posts,nextCursor:posts.length?posts[posts.length-1].created_at:null});
 }));
 app.post("/v1/watch/posts/:id/like",auth,asyncRoute(async(req,res)=>{
   const post=await pool.query("SELECT player_id FROM creator_posts WHERE id=$1 AND removed_at IS NULL",[req.params.id]);
@@ -480,7 +498,7 @@ app.post("/v1/watch/posts/:id/save",auth,asyncRoute(async(req,res)=>{
 }));
 app.get("/v1/watch/saved",auth,asyncRoute(async(req,res)=>{
   const result=await pool.query("SELECT cp.id,cp.title,cp.description,cp.media_url,cp.media_type,cp.created_at,p.display_name AS creator_name FROM creator_saves s JOIN creator_posts cp ON cp.id=s.post_id JOIN players p ON p.id=cp.player_id WHERE s.player_id=$1 AND cp.removed_at IS NULL ORDER BY s.created_at DESC LIMIT 50",[req.player.sub]);
-  res.json({posts:result.rows});
+  const posts=await Promise.all(result.rows.map(async post=>({...post,media_url:post.media_url.startsWith("neon://")&&mediaReady?await getSignedUrl(s3,new GetObjectCommand({Bucket:MEDIA_BUCKET,Key:post.media_url.slice(7)}),{expiresIn:3600}):post.media_url})));\n  res.json({posts});
 }));
 app.post("/v1/watch/posts/:id/report",auth,asyncRoute(async(req,res)=>{
   const reason=String(req.body?.reason||"").trim().slice(0,300);
