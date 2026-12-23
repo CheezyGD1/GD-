@@ -297,7 +297,12 @@ app.post("/v1/races/:id/finish",auth,asyncRoute(async(req,res)=>{
     const winner=await client.query("SELECT winner_id FROM races WHERE id=$1",[req.params.id]);
     const place=await client.query("SELECT count(*)::int+1 AS place FROM race_players WHERE race_id=$1 AND finished_at IS NOT NULL AND player_id<>$2",[req.params.id,req.player.sub]);
     await client.query("UPDATE race_players SET finish_place=$3 WHERE race_id=$1 AND player_id=$2",[req.params.id,req.player.sub,place.rows[0].place]);
-    if(!winner.rows[0].winner_id)await client.query("UPDATE races SET winner_id=$2 WHERE id=$1",[req.params.id,req.player.sub]);
+    if(!winner.rows[0].winner_id){
+      await client.query("UPDATE races SET winner_id=$2 WHERE id=$1",[req.params.id,req.player.sub]);
+      await client.query(`INSERT INTO notifications(player_id,type,title,body,reference_id)
+        SELECT player_id,'race_winner','Race winner decided','Another racer finished first in your GD+ race.',$1
+        FROM race_players WHERE race_id=$1 AND player_id<>$2`,[req.params.id,req.player.sub]);
+    }
     const remaining=await client.query("SELECT count(*)::int AS n FROM race_players WHERE race_id=$1 AND finished_at IS NULL",[req.params.id]);
     if(remaining.rows[0].n===0)await client.query("UPDATE races SET status='finished',finished_at=now() WHERE id=$1",[req.params.id]);
     await client.query("COMMIT");
