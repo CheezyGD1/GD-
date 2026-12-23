@@ -74,7 +74,7 @@ app.post("/v1/session", asyncRoute(async(req,res)=>{
 }));
 app.get("/v1/me",auth,asyncRoute(async(req,res)=>res.json({player:await playerFrom(req)})));
 app.patch("/v1/me/profile",auth,asyncRoute(async(req,res)=>{
-  const displayName=String(req.body?.displayName||"").trim().replace(/[^\\p{L}\\p{N}_ -]/gu,"").slice(0,24);
+  const displayName=String(req.body?.displayName||"").trim().replace(/[^A-Za-z0-9_ -]/g,"").slice(0,24);
   const statusMessage=String(req.body?.statusMessage||"").trim().slice(0,80);
   const visibility=["public","friends","private"].includes(req.body?.visibility)?req.body.visibility:"friends";
   if(displayName.length<2)return res.status(400).json({error:"Display name must be at least 2 characters."});
