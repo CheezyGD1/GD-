@@ -90,7 +90,7 @@ std::string captureThumbnail(std::vector<GameObject*> const& objects, float cx, 
     }
     render->end();
 
-    auto dir = Mod::get()->getSaveDir() / "template-thumbnails";
+    auto dir = (Mod::get()->getSaveDir() / "template-thumbnails").toStdPath().unwrapOrDefault();
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     if (ec) return {};
@@ -143,7 +143,8 @@ bool saveSelection(EditorUI* ui, std::string& message, std::string const& name) 
     Item item;
     item.centerX = (minX + maxX) * 0.5f;
     item.centerY = (minY + maxY) * 0.5f;
-    item.name = safeName(name.empty() ? "Template " + std::to_string(load().size() + 1) : name);\n    if (item.name.size() > 32) item.name.resize(32);
+    item.name = safeName(name.empty() ? "Template " + std::to_string(load().size() + 1) : name);
+    if (item.name.size() > 32) item.name.resize(32);
     for (auto obj : objects) item.objects += serializeObject(obj, ui->m_editorLayer, item.centerX, item.centerY);
     item.thumbnailPath = captureThumbnail(objects, item.centerX, item.centerY, minX, maxX, minY, maxY);
 
