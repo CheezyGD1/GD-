@@ -4,6 +4,7 @@
 #include "FeatureRegistry.hpp"
 
 void showGDPlusRacePopup();
+void showGDPlusFriendsPopup();
 
 using namespace geode::prelude;
 
@@ -31,14 +32,23 @@ class $modify(GDPlusMenuLayer, MenuLayer) {
             this,
             menu_selector(GDPlusMenuLayer::onRace)
         );
+        auto friendsButton = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("FRIENDS"),
+            this,
+            menu_selector(GDPlusMenuLayer::onFriends)
+        );
 
         if (hubButton) {
-            hubButton->setPosition(ccp(-58.0f, 0.0f));
+            hubButton->setPosition(ccp(-112.0f, 0.0f));
             menu->addChild(hubButton);
         }
         if (raceButton) {
-            raceButton->setPosition(ccp(58.0f, 0.0f));
+            raceButton->setPosition(ccp(112.0f, 0.0f));
             menu->addChild(raceButton);
+        }
+        if (friendsButton) {
+            friendsButton->setPosition(ccp(0.0f, 0.0f));
+            menu->addChild(friendsButton);
         }
 
         menu->setPosition(ccp(
@@ -59,6 +69,10 @@ class $modify(GDPlusMenuLayer, MenuLayer) {
 
     void onRace(CCObject*) {
         showGDPlusRacePopup();
+    }
+
+    void onFriends(CCObject*) {
+        showGDPlusFriendsPopup();
     }
 };
 
