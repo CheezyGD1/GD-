@@ -14,7 +14,7 @@ struct Item {
 };
 
 std::vector<Item> load();
-bool saveSelection(EditorUI* ui, std::string& message);
+bool saveSelection(EditorUI* ui, std::string& message, std::string const& name = {});
 bool place(EditorUI* ui, Item const& item, std::string& message);
 bool rename(size_t index, std::string const& name, std::string& message);
 bool erase(size_t index, std::string& message);
