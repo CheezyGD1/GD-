@@ -51,7 +51,15 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
     void onMessage(cocos2d::extension::WebSocket*,cocos2d::extension::WebSocket::Data const& message) override {
         if(!message.bytes||message.len<=0)return;
         auto parsed=matjson::parse(std::string(message.bytes,static_cast<size_t>(message.len)));if(!parsed)return;
-        auto data=parsed.unwrap();auto event=data["event"].asString();if(!event||event.unwrap()!="editor.operation")return;
+        auto data=parsed.unwrap();auto event=data["event"].asString();if(!event)return;
+        if(event.unwrap()=="editor.chat"){
+            auto payload=data["data"];auto name=payload["name"].asString();auto body=payload["body"].asString();
+            status(fmt::format("{}: {}",name?name.unwrap():"Collaborator",body?body.unwrap():""));
+            return;
+        }
+        if(event.unwrap()=="editor.member.left"){status("A collaborator left the room.");return;}
+        if(event.unwrap()=="editor.member.role"){status("A collaborator's room permissions changed.");return;}
+        if(event.unwrap()!="editor.operation")return;
         auto payload=data["data"];auto revision=payload["revision"].asInt();
         if(revision&&revision.unwrap()>m_revision)m_revision=revision.unwrap();
         status(fmt::format("Live collaboration update received (revision {}).",m_revision));
