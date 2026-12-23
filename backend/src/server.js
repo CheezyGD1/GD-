@@ -487,6 +487,7 @@ app.post("/v1/watch/posts",auth,asyncRoute(async(req,res)=>{
   const count=await pool.query("SELECT count(*)::int AS n FROM creator_posts WHERE player_id=$1 AND created_at>now()-interval '24 hours'",[req.player.sub]);
   if(count.rows[0].n>=10)return res.status(429).json({error:"Daily post limit reached."});
   const result=await pool.query("INSERT INTO creator_posts(player_id,title,description,media_url,media_type,visibility) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,created_at",[req.player.sub,title,description,storedMedia,mediaType,visibility]);
+  await pool.query("INSERT INTO notifications(player_id,type,title,body,reference_id) SELECT follower_id,'creator_upload','New creator upload',$2,$3 FROM creator_follows WHERE creator_id=$1",[req.player.sub,title,result.rows[0].id]);
   res.status(201).json({post:{id:result.rows[0].id,title,description,mediaUrl:storedMedia.startsWith("neon://")?"uploaded":storedMedia,mediaType,createdAt:result.rows[0].created_at}});
 }));
 app.get("/v1/watch/feed",auth,asyncRoute(async(req,res)=>{
@@ -535,6 +536,45 @@ app.post("/v1/watch/posts/:id/report",auth,asyncRoute(async(req,res)=>{
   if(!result.rowCount)return res.status(409).json({error:"You already reported this post."});
   await pool.query("UPDATE creator_posts SET removed_at=now() WHERE id=$1 AND (SELECT count(*) FROM creator_reports WHERE post_id=$1)>=3",[req.params.id]);
   res.status(201).json({ok:true});
+}));
+
+
+app.post("/v1/watch/playlists",auth,asyncRoute(async(req,res)=>{
+  const title=String(req.body?.title||"").trim().slice(0,80);
+  const description=String(req.body?.description||"").trim().slice(0,500);
+  const visibility=req.body?.visibility==="unlisted"?"unlisted":"public";
+  if(title.length<2)return res.status(400).json({error:"Playlist title must be at least 2 characters."});
+  const result=await pool.query("INSERT INTO creator_playlists(owner_id,title,description,visibility) VALUES($1,$2,$3,$4) RETURNING id,created_at",[req.player.sub,title,description,visibility]);
+  res.status(201).json({playlist:{id:result.rows[0].id,title,description,visibility,createdAt:result.rows[0].created_at}});
+}));
+app.get("/v1/watch/playlists/me",auth,asyncRoute(async(req,res)=>{
+  const result=await pool.query("SELECT pl.id,pl.title,pl.description,pl.visibility,pl.created_at,count(pp.post_id)::int AS video_count FROM creator_playlists pl LEFT JOIN creator_playlist_posts pp ON pp.playlist_id=pl.id WHERE pl.owner_id=$1 GROUP BY pl.id ORDER BY pl.created_at DESC",[req.player.sub]);
+  res.json({playlists:result.rows});
+}));
+app.post("/v1/watch/playlists/:id/posts",auth,asyncRoute(async(req,res)=>{
+  const postId=String(req.body?.postId||"");
+  const playlist=await pool.query("SELECT id FROM creator_playlists WHERE id=$1 AND owner_id=$2",[req.params.id,req.player.sub]);
+  if(!playlist.rowCount)return res.status(404).json({error:"Playlist not found."});
+  const post=await pool.query("SELECT id FROM creator_posts WHERE id=$1 AND removed_at IS NULL",[postId]);
+  if(!post.rowCount)return res.status(404).json({error:"Video not found."});
+  const count=await pool.query("SELECT count(*)::int AS n FROM creator_playlist_posts WHERE playlist_id=$1",[req.params.id]);
+  if(count.rows[0].n>=100)return res.status(409).json({error:"Playlist is full (100 videos)."});
+  await pool.query("INSERT INTO creator_playlist_posts(playlist_id,post_id,position) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",[req.params.id,postId,count.rows[0].n]);
+  res.status(201).json({ok:true});
+}));
+app.get("/v1/watch/playlists/:id",auth,asyncRoute(async(req,res)=>{
+  const playlist=await pool.query("SELECT pl.id,pl.owner_id,pl.title,pl.description,pl.visibility,p.display_name AS creator_name FROM creator_playlists pl JOIN players p ON p.id=pl.owner_id WHERE pl.id=$1",[req.params.id]);
+  if(!playlist.rowCount)return res.status(404).json({error:"Playlist not found."});
+  if(playlist.rows[0].visibility==="unlisted"&&playlist.rows[0].owner_id!==req.player.sub)return res.status(403).json({error:"This playlist is unlisted."});
+  const videos=await pool.query("SELECT cp.id,cp.title,cp.description,cp.media_url,cp.media_type,cp.created_at,p.display_name AS creator_name FROM creator_playlist_posts pp JOIN creator_posts cp ON cp.id=pp.post_id JOIN players p ON p.id=cp.player_id WHERE pp.playlist_id=$1 AND cp.removed_at IS NULL ORDER BY pp.position,pp.added_at",[req.params.id]);
+  const items=await Promise.all(videos.rows.map(async item=>({...item,media_url:item.media_url.startsWith("neon://")&&mediaReady?await getSignedUrl(s3,new GetObjectCommand({Bucket:MEDIA_BUCKET,Key:item.media_url.slice(7)}),{expiresIn:3600}):item.media_url})));
+  res.json({playlist:playlist.rows[0],videos:items});
+}));
+app.delete("/v1/watch/playlists/:id/posts/:postId",auth,asyncRoute(async(req,res)=>{
+  const owner=await pool.query("SELECT 1 FROM creator_playlists WHERE id=$1 AND owner_id=$2",[req.params.id,req.player.sub]);
+  if(!owner.rowCount)return res.status(404).json({error:"Playlist not found."});
+  await pool.query("DELETE FROM creator_playlist_posts WHERE playlist_id=$1 AND post_id=$2",[req.params.id,req.params.postId]);
+  res.json({ok:true});
 }));
 
 app.post("/v1/editor/sessions",auth,asyncRoute(async(req,res)=>{
