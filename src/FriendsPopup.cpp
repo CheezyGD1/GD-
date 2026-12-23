@@ -6,13 +6,15 @@ using namespace geode::prelude;
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class FriendsRequest { None, Session, Me, List, Search, Add, Remove, Accept, Decline };
+enum class FriendsRequest { None, Session, Me, List, Search, Add, Remove, Accept, Decline, Profile, SaveProfile };
 
 class FriendsPopup : public Popup {
     EventListener<web::WebTask> m_listener;
     CCLabelBMFont* m_status = nullptr;
     CCLabelBMFont* m_list = nullptr;
     CCTextInputNode* m_friendId = nullptr;
+    CCTextInputNode* m_statusMessage = nullptr;
+    CCTextInputNode* m_privacy = nullptr;
     std::string m_token;
     std::string m_playerId;
     std::string m_firstIncoming;
@@ -74,6 +76,19 @@ class FriendsPopup : public Popup {
         std::string id = m_friendId->getString();
         if (id.size() != 36) { status("Enter the friend's GD+ ID to remove them."); return; }
         send("DELETE", "/v1/friends/" + id, FriendsRequest::Remove);
+    }
+
+    void onProfile(CCObject*) {
+        auto id=m_friendId?std::string(m_friendId->getString()):"";
+        if(id.size()!=36){status("Enter a friend's 36-character ID to view their profile.");return;}
+        send("GET","/v1/players/"+id+"/profile",FriendsRequest::Profile);
+    }
+    void onSaveProfile(CCObject*) {
+        auto message=m_statusMessage?std::string(m_statusMessage->getString()):"";
+        auto visibility=m_privacy?std::string(m_privacy->getString()):"friends";
+        if(visibility!="public"&&visibility!="friends"&&visibility!="private"){status("Privacy must be public, friends, or private.");return;}
+        send("PATCH","/v1/me/profile",FriendsRequest::SaveProfile,
+            fmt::format(R"({{"statusMessage":"{}","visibility":"{}"}})",message,visibility));
     }
 
     void onAccept(CCObject*) {
@@ -145,6 +160,19 @@ class FriendsPopup : public Popup {
                 friends ? friends.unwrap().size() : 0, incoming ? incoming.unwrap().size() : 0));
             return;
         }
+        if(m_request==FriendsRequest::Profile){
+            auto profile=data["profile"];
+            auto name=profile["display_name"].asString();auto message=profile["status_message"].asString();
+            auto activity=profile["activity"].asString();auto visibility=profile["profile_visibility"].asString();
+            auto level=profile["current_level_id"].asInt();auto online=profile["online"].asBool();
+            std::string details=fmt::format("PROFILE: {}\\nSTATUS: {}\\nACTIVITY: {}\\nPRIVACY: {}\\nLEVEL ID: {}",
+                name?name.unwrap():"Player",message?message.unwrap():"",activity?activity.unwrap():"online",
+                visibility?visibility.unwrap():"friends",level?level.unwrap():0);
+            if(m_list)m_list->setString(details.c_str());
+            status(online&&online.unwrap()?"Player is online.":"Player is offline.");
+            return;
+        }
+        if(m_request==FriendsRequest::SaveProfile){status("Profile status and privacy saved.");load();return;}
         if (m_request == FriendsRequest::Search) {
             auto players = data["players"].asArray();
             if (!players || players.unwrap().empty()) { status("No matching player found."); return; }
@@ -163,7 +191,7 @@ class FriendsPopup : public Popup {
     }
 
     bool init() override {
-        if (!Popup::init(360.f, 300.f)) return false;
+        if (!Popup::init(360.f, 345.f)) return false;
         setTitle("GD+ FRIENDS");
         m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
 
@@ -179,7 +207,11 @@ class FriendsPopup : public Popup {
         m_mainLayer->addChildAtPosition(m_list, Anchor::Center, {-145.f, 8.f});
 
         m_friendId = CCTextInputNode::create(250.f, 30.f, "Friend name or GD+ ID", "bigFont.fnt");
-        m_mainLayer->addChildAtPosition(m_friendId, Anchor::Bottom, {0.f, 57.f});
+        m_mainLayer->addChildAtPosition(m_friendId, Anchor::Bottom, {0.f, 100.f});
+        m_statusMessage = CCTextInputNode::create(220.f, 24.f, "Your status message", "bigFont.fnt");
+        m_privacy = CCTextInputNode::create(115.f, 24.f, "public/friends/private", "bigFont.fnt");
+        m_mainLayer->addChildAtPosition(m_statusMessage, Anchor::Bottom, {-100.f, 67.f});
+        m_mainLayer->addChildAtPosition(m_privacy, Anchor::Bottom, {115.f, 67.f});
 
         auto add = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Add Friend", "goldFont.fnt", "GJ_button_01.png", .62f),
@@ -196,11 +228,19 @@ class FriendsPopup : public Popup {
         auto remove = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Remove", "goldFont.fnt", "GJ_button_06.png", .58f),
             this, menu_selector(FriendsPopup::onRemove));
-        m_buttonMenu->addChildAtPosition(add, Anchor::Bottom, {-86.f, 20.f});
-        m_buttonMenu->addChildAtPosition(refresh, Anchor::Bottom, {86.f, 20.f});
-        m_buttonMenu->addChildAtPosition(accept, Anchor::Bottom, {-62.f, -15.f});
-        m_buttonMenu->addChildAtPosition(decline, Anchor::Bottom, {62.f, -15.f});
-        m_buttonMenu->addChildAtPosition(remove, Anchor::Bottom, {0.f, -48.f});
+        m_buttonMenu->addChildAtPosition(add, Anchor::Bottom, {-86.f, 27.f});
+        m_buttonMenu->addChildAtPosition(refresh, Anchor::Bottom, {86.f, 27.f});
+        m_buttonMenu->addChildAtPosition(accept, Anchor::Bottom, {-62.f, -8.f});
+        m_buttonMenu->addChildAtPosition(decline, Anchor::Bottom, {62.f, -8.f});
+        m_buttonMenu->addChildAtPosition(remove, Anchor::Bottom, {-86.f, -43.f});
+        auto profile = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Profile", "goldFont.fnt", "GJ_button_02.png", .58f),
+            this, menu_selector(FriendsPopup::onProfile));
+        auto saveProfile = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Save Profile", "goldFont.fnt", "GJ_button_01.png", .58f),
+            this, menu_selector(FriendsPopup::onSaveProfile));
+        m_buttonMenu->addChildAtPosition(profile, Anchor::Bottom, {0.f, -43.f});
+        m_buttonMenu->addChildAtPosition(saveProfile, Anchor::Bottom, {100.f, -43.f});
 
         m_listener.bind(this, &FriendsPopup::onTask);
         load();
