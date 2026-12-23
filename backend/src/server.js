@@ -53,6 +53,10 @@ function broadcast(raceId, event, data) {
   const message = JSON.stringify({ event, data });
   for (const client of wss.clients) if (client.readyState === 1 && client.raceId === raceId) client.send(message);
 }
+function broadcastParty(partyId, event, data) {
+  const message = JSON.stringify({ event, data });
+  for (const client of wss.clients) if (client.readyState === 1 && client.partyId === partyId) client.send(message);
+}
 
 app.get("/healthz", (_req,res)=>res.json({ok:true,service:"gdplus-race",version:"0.1.0"}));
 app.post("/v1/session", asyncRoute(async(req,res)=>{
@@ -256,7 +260,9 @@ app.post("/v1/parties/:id/messages",auth,asyncRoute(async(req,res)=>{
   const body=String(req.body?.body||"").trim().slice(0,500);
   if(!body)return res.status(400).json({error:"Message cannot be empty."});
   const result=await pool.query("INSERT INTO party_messages(party_id,player_id,body) VALUES($1,$2,$3) RETURNING id,created_at",[req.params.id,req.player.sub,body]);
-  res.status(201).json({message:{id:result.rows[0].id,body,createdAt:result.rows[0].created_at}});
+  const message={id:result.rows[0].id,partyId:req.params.id,playerId:req.player.sub,body,createdAt:result.rows[0].created_at};
+  broadcastParty(req.params.id,"party.message",message);
+  res.status(201).json({message});
 }));
 app.get("/v1/notifications",auth,asyncRoute(async(req,res)=>{
   const result=await pool.query("SELECT id,type,title,body,reference_id,read_at,created_at FROM notifications WHERE player_id=$1 ORDER BY created_at DESC LIMIT 50",[req.player.sub]);
@@ -575,16 +581,33 @@ app.post("/v1/live/sessions/:id/end",auth,asyncRoute(async(req,res)=>{
 }));
 
 server.on("upgrade",(request,socket,head)=>{
-  const url=new URL(request.url,"http://localhost");const token=url.searchParams.get("token");const raceId=url.searchParams.get("raceId");
-  try{const player=jwt.verify(token,JWT_SECRET,{issuer:"gdplus"});request.player=player;request.raceId=raceId;wss.handleUpgrade(request,socket,head,ws=>wss.emit("connection",ws,request));}
-  catch{socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");socket.destroy();}
+  const url=new URL(request.url,"http://localhost");
+  const token=url.searchParams.get("token");
+  const raceId=url.searchParams.get("raceId");
+  const partyId=url.searchParams.get("partyId");
+  try{
+    const player=jwt.verify(token,JWT_SECRET,{issuer:"gdplus"});
+    if((raceId&&partyId)||(!raceId&&!partyId))throw new Error("Choose one channel.");
+    request.player=player;request.raceId=raceId;request.partyId=partyId;
+    wss.handleUpgrade(request,socket,head,ws=>wss.emit("connection",ws,request));
+  }catch{socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");socket.destroy();}
 });
 wss.on("connection",async(ws,request)=>{
-  const {player,raceId}=request;
-  const member=await pool.query("SELECT 1 FROM race_players WHERE race_id=$1 AND player_id=$2",[raceId,player.sub]);
-  if(!member.rowCount){ws.close(1008,"Join the race first");return;}
-  ws.raceId=raceId;ws.send(JSON.stringify({event:"race.snapshot",data:await raceSnapshot(raceId)}));
-  ws.on("message",raw=>{try{const msg=JSON.parse(raw.toString());if(msg.event==="ping")ws.send(JSON.stringify({event:"pong",data:{at:Date.now()}}));}catch{}});
+  const {player,raceId,partyId}=request;
+  try {
+    if(raceId){
+      const member=await pool.query("SELECT 1 FROM race_players WHERE race_id=$1 AND player_id=$2",[raceId,player.sub]);
+      if(!member.rowCount){ws.close(1008,"Join the race first");return;}
+      ws.raceId=raceId;
+      ws.send(JSON.stringify({event:"race.snapshot",data:await raceSnapshot(raceId)}));
+    } else {
+      const member=await requirePartyMember(partyId,player.sub);
+      if(!member){ws.close(1008,"Join the party first");return;}
+      ws.partyId=partyId;
+      ws.send(JSON.stringify({event:"party.ready",data:{partyId}}));
+    }
+    ws.on("message",raw=>{try{const msg=JSON.parse(raw.toString());if(msg.event==="ping")ws.send(JSON.stringify({event:"pong",data:{at:Date.now()}}));}catch{}});
+  } catch { ws.close(1011,"Unable to authorize channel"); }
 });
 app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:"GD+ service error"});});
 server.listen(PORT,()=>console.log(`GD+ Race API listening on ${PORT}`));
