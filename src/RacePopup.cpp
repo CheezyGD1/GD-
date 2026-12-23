@@ -1,5 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/cocos/extensions/network/WebSocket.h>
 #include <charconv>
 #include <string>
 
@@ -11,8 +12,9 @@ namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
 enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, History, RaceInvite, RaceInvites, AcceptRaceInvite, DeclineRaceInvite, SetLevel, StartRace, RoomStatus, PollRoom };
 
-class RacePopup : public Popup {
+class RacePopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
     EventListener<web::WebTask> m_listener;
+    cocos2d::extension::WebSocket* m_socket=nullptr;
     CCLabelBMFont* m_status = nullptr;
     CCLabelBMFont* m_roomInfo = nullptr;
     CCTextInputNode* m_levelInput = nullptr;
@@ -54,6 +56,23 @@ class RacePopup : public Popup {
         send("POST", "/v1/session", RequestKind::Session, R"({"displayName":"GD+ Player"})");
     }
 
+    void connectRaceSocket(){
+        if(m_token.empty()||m_roomId.empty())return;
+        if(m_socket){m_socket->close();delete m_socket;m_socket=nullptr;}
+        auto url=std::string("wss://gdplus-race-api.onrender.com/?raceId=")+m_roomId+"&token="+m_token;
+        m_socket=new cocos2d::extension::WebSocket();
+        if(!m_socket->init(*this,url)){delete m_socket;m_socket=nullptr;setStatus("Live race updates unavailable; Refresh still works.");}
+    }
+    void onOpen(cocos2d::extension::WebSocket*) override {setStatus("Connected to live race updates.");}
+    void onMessage(cocos2d::extension::WebSocket*,cocos2d::extension::WebSocket::Data const& message) override {
+        if(!message.bytes||message.len<=0)return;
+        auto parsed=matjson::parse(std::string(message.bytes,static_cast<size_t>(message.len)));if(!parsed)return;
+        auto event=parsed.unwrap()["event"].asString();if(!event)return;
+        if(event.unwrap().rfind("race.",0)==0&&!m_requestPending)onRefresh(nullptr);
+    }
+    void onClose(cocos2d::extension::WebSocket*) override {setStatus("Race realtime connection closed.");}
+    void onError(cocos2d::extension::WebSocket*,cocos2d::extension::WebSocket::ErrorCode) override {setStatus("Race realtime error; Refresh still works.");}
+    ~RacePopup() override {if(m_socket){m_socket->close();delete m_socket;m_socket=nullptr;}}
     void loadRooms() {
         send("GET", "/v1/races/open", RequestKind::OpenRooms);
     }
@@ -208,6 +227,7 @@ class RacePopup : public Popup {
             if (id) {
                 m_roomId = id.unwrap();
                 Mod::get()->setSavedValue("gdplus-race-room", m_roomId);
+                connectRaceSocket();
             }
             auto status = data["race"]["status"].asString();
             auto count = data["race"]["players"].asArray();
