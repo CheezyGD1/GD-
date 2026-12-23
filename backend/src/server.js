@@ -238,7 +238,7 @@ app.post("/v1/parties/:id/leave",auth,asyncRoute(async(req,res)=>{
   if(!member)return res.status(404).json({error:"Party membership not found."});
   if(member.role==="owner"){
     const successor=await pool.query("SELECT player_id FROM party_members WHERE party_id=$1 AND player_id<>$2 ORDER BY joined_at LIMIT 1",[req.params.id,req.player.sub]);
-    if(successor.rowCount)await pool.query("UPDATE party_members SET role='owner' WHERE party_id=$1 AND player_id=$2",[req.params.id,successor.rows[0].player_id]);
+    if(successor.rowCount){await pool.query("UPDATE party_members SET role='owner' WHERE party_id=$1 AND player_id=$2",[req.params.id,successor.rows[0].player_id]);await pool.query("UPDATE parties SET owner_id=$2,updated_at=now() WHERE id=$1",[req.params.id,successor.rows[0].player_id]);}
     else await pool.query("DELETE FROM parties WHERE id=$1",[req.params.id]);
   }
   await pool.query("DELETE FROM party_members WHERE party_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
