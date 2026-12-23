@@ -81,7 +81,7 @@ class WatchPopup : public Popup {
     void onPickVideo(CCObject*) {
         if (m_pending) { status("Wait for the current request to finish."); return; }
         file::FilePickOptions options;
-        options.filters.push_back({"Supported videos", {"mp4", "webm", "mov"}});
+        options.filters.push_back({"Supported videos", {"*.mp4", "*.webm", "*.mov"}});
         status("Choose an MP4, WebM, or MOV video (max 100 MB).");
         Ref<WatchPopup> self(this);
         async::spawn(file::pick(file::PickMode::OpenFile, std::move(options)),
