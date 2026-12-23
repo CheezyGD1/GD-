@@ -24,7 +24,6 @@ class LivePopup : public Popup {
     CCLabelBMFont* m_status = nullptr;
     CCLabelBMFont* m_rooms = nullptr;
     CCTextInputNode* m_title = nullptr;
-    CCTextInputNode* m_playback = nullptr;
     CCTextInputNode* m_roomId = nullptr;
     std::string m_token;
     std::string m_activeRoom;
@@ -62,14 +61,8 @@ class LivePopup : public Popup {
     void onRefresh(CCObject*) { refresh(); }
     void onCreate(CCObject*) {
         auto title = m_title ? std::string(m_title->getString()) : "";
-        auto playback = m_playback ? std::string(m_playback->getString()) : "";
         if (title.empty()) title = "GD+ Live";
-        if (!playback.empty() && playback.rfind("https://", 0) != 0) {
-            status("Playback URL must start with https://");
-            return;
-        }
-        auto body = fmt::format(R"({{"title":"{}","playbackUrl":{}}})",
-            escapeLiveJson(title), playback.empty() ? "null" : "\"" + escapeLiveJson(playback) + "\"");
+        auto body = fmt::format(R"({{"title":"{}"}})", escapeLiveJson(title));
         send("POST", "/v1/live/sessions", LiveRequest::Create, body);
     }
     void onJoin(CCObject*) {
@@ -77,10 +70,6 @@ class LivePopup : public Popup {
         if (id.empty()) { status("Enter a live room ID first."); return; }
         m_activeRoom = id;
         send("POST", "/v1/live/sessions/" + id + "/join", LiveRequest::Join, "{}");
-    }
-    void onView(CCObject*) {
-        if (m_activeRoom.empty()) { status("Create or join a live room first."); return; }
-        web::openLinkInBrowser(std::string(API) + "/live/" + m_activeRoom);
     }
     void onEnd(CCObject*) {
         auto id = m_roomId ? std::string(m_roomId->getString()) : m_activeRoom;
@@ -167,10 +156,8 @@ class LivePopup : public Popup {
         m_rooms->setWidth(370.f);
         m_mainLayer->addChildAtPosition(m_rooms, Anchor::Center, {-180.f, 45.f});
         m_title = CCTextInputNode::create(160.f, 22.f, "Stream title", "bigFont.fnt");
-        m_playback = CCTextInputNode::create(230.f, 22.f, "HTTPS playback URL (optional)", "bigFont.fnt");
         m_roomId = CCTextInputNode::create(230.f, 22.f, "Room ID", "bigFont.fnt");
         m_mainLayer->addChildAtPosition(m_title, Anchor::Bottom, {-110.f, 90.f});
-        m_mainLayer->addChildAtPosition(m_playback, Anchor::Bottom, {105.f, 90.f});
         m_mainLayer->addChildAtPosition(m_roomId, Anchor::Bottom, {0.f, 58.f});
         auto add = [this](char const* label, auto handler, float x, float y) {
             auto item = CCMenuItemSpriteExtra::create(
@@ -182,7 +169,7 @@ class LivePopup : public Popup {
         add("Create Live", menu_selector(LivePopup::onCreate), 0.f, 20.f);
         add("Join Room", menu_selector(LivePopup::onJoin), 125.f, 20.f);
         add("End My Live", menu_selector(LivePopup::onEnd), -95.f, -12.f);
-        add("Open Viewer", menu_selector(LivePopup::onView), 95.f, -12.f);
+        add("In-Game Viewer", menu_selector(LivePopup::onJoin), 95.f, -12.f);
         connect();
         return true;
     }
