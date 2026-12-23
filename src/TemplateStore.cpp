@@ -122,6 +122,8 @@ std::vector<Item> load() {
 
 bool saveSelection(EditorUI* ui, std::string& message, std::string const& name) {
     if (!ui) { message = "Editor is not ready."; return false; }
+    auto existing = load();
+    if (existing.size() >= 120) { message = "Your template library is full (120 templates)."; return false; }
     auto selected = ui->getSelectedObjects();
     if (!selected || selected->count() == 0) {
         message = "Select the objects you want to save, then tap + again.";
@@ -254,6 +256,8 @@ bool importFile(asp::fs::Path const& path, std::string& message) {
     std::getline(stream, name);
     std::getline(stream, center);
     std::getline(stream, objects);
+    auto stripCR = [](std::string& value) { if (!value.empty() && value.back() == '\r') value.pop_back(); };
+    stripCR(magic); stripCR(name); stripCR(center);
     if (magic != "GDPLUS_TEMPLATE_V1" || objects.empty()) {
         message = "Invalid GD+ template file. Choose a .gdpt file exported by GD+.";
         return false;
