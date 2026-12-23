@@ -10,7 +10,7 @@ on:
 jobs:
   build-ios:
     name: Build iOS .geode
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - name: Checkout
