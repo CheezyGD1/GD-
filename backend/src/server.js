@@ -360,7 +360,7 @@ app.patch("/v1/races/:id/level",auth,asyncRoute(async(req,res)=>{
   const race=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.updated",race);res.json({race});
 }));
 app.post("/v1/races/:id/start",auth,asyncRoute(async(req,res)=>{
-  const result=await pool.query("UPDATE races SET started_at=now()+interval '5 seconds' WHERE id=$1 AND host_id=$2 AND status='waiting' AND started_at IS NULL AND level_id IS NOT NULL AND (SELECT count(*) FROM race_players WHERE race_id=$1)>=2 RETURNING id",[req.params.id,req.player.sub]);
+  const result=await pool.query("UPDATE races SET started_at=now()+interval '10 seconds' WHERE id=$1 AND host_id=$2 AND status='waiting' AND started_at IS NULL AND level_id IS NOT NULL AND (SELECT count(*) FROM race_players WHERE race_id=$1)>=2 RETURNING id",[req.params.id,req.player.sub]);
   if(!result.rowCount)return res.status(409).json({error:"Need a selected level and at least two players; only the host can start, and a countdown may already be running."});
   const race=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.countdown",race);res.json({race});
 }));
