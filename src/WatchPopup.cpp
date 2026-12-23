@@ -3,6 +3,7 @@
 #include <Geode/utils/file.hpp>
 #include <Geode/utils/async.hpp>
 #include <string>
+#include <cctype>
 
 using namespace geode::prelude;
 
@@ -82,30 +83,31 @@ class WatchPopup : public Popup {
         file::FilePickOptions options;
         options.filters.push_back({"Supported videos", {"mp4", "webm", "mov"}});
         status("Choose an MP4, WebM, or MOV video (max 100 MB).");
+        Ref<WatchPopup> self(this);
         async::spawn(file::pick(file::PickMode::OpenFile, std::move(options)),
-            [this](Result<std::optional<asp::fs::Path>> result) {
-                if (!result) { status("Could not open the video picker."); return; }
+            [self](Result<std::optional<asp::fs::Path>> result) {
+                if (!result) { self->status("Could not open the video picker."); return; }
                 auto selected = result.unwrap();
-                if (!selected) { status("Video selection cancelled."); return; }
+                if (!selected) { self->status("Video selection cancelled."); return; }
                 auto path = selected.value();
                 auto name = path.string();
                 auto ext = name.substr(name.find_last_of('.') == std::string::npos ? name.size() : name.find_last_of('.') + 1);
                 for (auto& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-                m_uploadContentType = ext == "mp4" ? "video/mp4" : ext == "webm" ? "video/webm" : ext == "mov" ? "video/quicktime" : "";
-                if (m_uploadContentType.empty()) { status("Choose an MP4, WebM, or MOV video."); return; }
-                auto title = m_title ? std::string(m_title->getString()) : "";
-                if (title.size() < 2) { status("Enter a video title before choosing a file."); return; }
+                self->m_uploadContentType = ext == "mp4" ? "video/mp4" : ext == "webm" ? "video/webm" : ext == "mov" ? "video/quicktime" : "";
+                if (m_uploadContentType.empty()) { self->status("Choose an MP4, WebM, or MOV video."); return; }
+                auto title = self->m_title ? std::string(m_title->getString()) : "";
+                if (title.size() < 2) { self->status("Enter a video title before choosing a file."); return; }
                 auto bytes = file::readBinary(path);
-                if (!bytes) { status("Could not read the selected video."); return; }
-                m_uploadBytes = std::move(bytes).unwrap();
+                if (!bytes) { self->status("Could not read the selected video."); return; }
+                self->m_uploadBytes = std::move(bytes).unwrap();
                 if (m_uploadBytes.empty() || m_uploadBytes.size() > 100 * 1024 * 1024) {
                     m_uploadBytes.clear();
-                    status("Video must be between 1 byte and 100 MB.");
+                    self->status("Video must be between 1 byte and 100 MB.");
                     return;
                 }
-                m_uploadTitle = title;
+                self->m_uploadTitle = title;
                 auto body = fmt::format(R"({{"contentType":"{}","size":{}}})", m_uploadContentType, m_uploadBytes.size());
-                send("POST", "/v1/watch/upload-url", WatchRequest::UploadUrl, body);
+                self->send("POST", "/v1/watch/upload-url", WatchRequest::UploadUrl, body);
             });
     }
     void onPost(CCObject*) {
@@ -148,6 +150,12 @@ class WatchPopup : public Popup {
         if (!response) { status("No server response."); return; }
         if (!response->ok()) {
             status(fmt::format("Watch service error ({})", response->code()));
+            return;
+        }
+        if (m_request == WatchRequest::UploadBinary) {
+            auto body = fmt::format(R"({{"title":"{}","objectKey":"{}","mediaType":"video"}})",
+                escapeJson(m_uploadTitle), escapeJson(m_uploadObjectKey));
+            send("POST", "/v1/watch/posts", WatchRequest::CreateUploadedPost, body);
             return;
         }
         auto parsed = response->json();
@@ -205,12 +213,6 @@ class WatchPopup : public Popup {
                 upload.body(std::move(m_uploadBytes));
                 m_listener.setFilter(upload.put(m_uploadUrl));
                 status("Uploading video...");
-                return;
-            }
-            case WatchRequest::UploadBinary: {
-                auto body = fmt::format(R"({{"title":"{}","objectKey":"{}","mediaType":"video"}})",
-                    escapeJson(m_uploadTitle), escapeJson(m_uploadObjectKey));
-                send("POST", "/v1/watch/posts", WatchRequest::CreateUploadedPost, body);
                 return;
             }
             case WatchRequest::CreateUploadedPost:
