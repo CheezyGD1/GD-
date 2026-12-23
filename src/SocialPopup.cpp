@@ -163,9 +163,9 @@ class SocialPopup : public Popup {
                 std::string& text = m_summary;
                 if (notes) for (auto const& note : notes.unwrap()) {
                     auto id=note["id"].asString(); auto title=note["title"].asString();
-                    auto body=note["body"].asString(); auto read=note["read_at"].isNull();
-                    if (m_firstUnread.empty() && id && read && read.unwrap()) m_firstUnread=id.unwrap();
-                    text += fmt::format("{} {}\n", read && read.unwrap() ? "[NEW]" : "[READ]",
+                    auto body=note["body"].asString(); bool unread=note["read_at"].isNull();
+                    if (m_firstUnread.empty() && id && unread) m_firstUnread=id.unwrap();
+                    text += fmt::format("{} {}\n", unread ? "[NEW]" : "[READ]",
                         title ? title.unwrap() : "Notification");
                     if (body && !body.unwrap().empty()) text += "  " + body.unwrap() + "\n";
                 }
