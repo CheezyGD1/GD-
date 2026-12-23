@@ -9,13 +9,14 @@ void showGDPlusFriendsPopup();
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, History, SetLevel, StartRace, RoomStatus, PollRoom };
+enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, History, RaceInvite, SetLevel, StartRace, RoomStatus, PollRoom };
 
 class RacePopup : public Popup {
     EventListener<web::WebTask> m_listener;
     CCLabelBMFont* m_status = nullptr;
     CCLabelBMFont* m_roomInfo = nullptr;
     CCTextInputNode* m_levelInput = nullptr;
+    CCTextInputNode* m_friendIdInput = nullptr;
     std::string m_token;
     std::string m_roomId;
     RequestKind m_request = RequestKind::None;
@@ -87,6 +88,14 @@ class RacePopup : public Popup {
         send("PATCH", "/v1/races/" + m_roomId + "/level", RequestKind::SetLevel, body);
     }
 
+    void onInviteFriend(CCObject*) {
+        if (m_token.empty() || m_roomId.empty() || !m_friendIdInput) return;
+        auto id=std::string(m_friendIdInput->getString());
+        if(id.size()!=36){setStatus("Enter your friend's 36-character GD+ ID.");return;}
+        send("POST","/v1/races/"+m_roomId+"/invites",RequestKind::RaceInvite,
+            fmt::format(R"({{"playerId":"{}"}})",id));
+    }
+
     void onStartRace(CCObject*) {
         if (m_token.empty() || m_roomId.empty()) return;
         send("POST", "/v1/races/" + m_roomId + "/start", RequestKind::StartRace, "{}");
@@ -147,6 +156,11 @@ class RacePopup : public Popup {
             m_token = token.unwrap();
             Mod::get()->setSavedValue("gdplus-race-token", m_token);
             ensureSession();
+            return;
+        }
+
+        if (m_request == RequestKind::RaceInvite) {
+            setStatus("Race invitation sent to your friend.");
             return;
         }
 
@@ -246,7 +260,7 @@ class RacePopup : public Popup {
     }
 
     bool init() override {
-        if (!Popup::init(360.f, 260.f)) return false;
+        if (!Popup::init(360.f, 285.f)) return false;
         this->setTitle("GD+ RACE");
 
         m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
@@ -266,7 +280,9 @@ class RacePopup : public Popup {
 
         m_levelInput = CCTextInputNode::create(112.f, 30.f, "Level ID", "bigFont.fnt");
         m_levelInput->setLabelPlaceholderColor(ccc3(170, 170, 170));
-        m_mainLayer->addChildAtPosition(m_levelInput, Anchor::Center, {0.f, -58.f});
+        m_mainLayer->addChildAtPosition(m_levelInput, Anchor::Center, {-95.f, -58.f});
+        m_friendIdInput = CCTextInputNode::create(175.f, 26.f, "Friend GD+ ID", "bigFont.fnt");
+        m_mainLayer->addChildAtPosition(m_friendIdInput, Anchor::Center, {100.f, -58.f});
 
         auto saveLevel = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Set Level", "goldFont.fnt", "GJ_button_02.png", .62f),
@@ -297,7 +313,11 @@ class RacePopup : public Popup {
             this, menu_selector(RacePopup::onRefresh));
         m_buttonMenu->addChildAtPosition(quick, Anchor::Bottom, {-105.f, 20.f});
         m_buttonMenu->addChildAtPosition(create, Anchor::Bottom, {105.f, 20.f});
-        m_buttonMenu->addChildAtPosition(refresh, Anchor::Bottom, {0.f, -18.f});
+        m_buttonMenu->addChildAtPosition(refresh, Anchor::Bottom, {-105.f, -18.f});
+        auto invite = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Invite Friend", "goldFont.fnt", "GJ_button_01.png", .58f),
+            this, menu_selector(RacePopup::onInviteFriend));
+        m_buttonMenu->addChildAtPosition(invite, Anchor::Bottom, {105.f, -18.f});
 
         m_listener.bind(this, &RacePopup::onTask);
         this->schedule(schedule_selector(RacePopup::onPoll), 3.f);
