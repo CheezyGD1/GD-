@@ -236,7 +236,7 @@ class WatchPopup : public Popup {
         m_feed->setScale(.34f);
         m_feed->setAnchorPoint({0.f, 1.f});
         m_feed->setAlignment(kCCTextAlignmentLeft);
-        m_feed->setDimensions({365.f, 155.f});
+        m_feed->setWidth(365.f)
         m_mainLayer->addChildAtPosition(m_feed, Anchor::Center, {-178.f, 34.f});
         m_title = CCTextInputNode::create(155.f, 22.f, "Video title", "bigFont.fnt");
         m_url = CCTextInputNode::create(230.f, 22.f, "HTTPS video URL", "bigFont.fnt");
