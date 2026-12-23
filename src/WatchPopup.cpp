@@ -22,7 +22,7 @@ std::string escapeJson(std::string const& value) {
 }
 
 class WatchPopup : public Popup {
-    EventListener<web::WebTask> m_listener;
+    async::TaskHolder<web::WebResponse> m_listener;
     CCLabelBMFont* m_status = nullptr;
     CCLabelBMFont* m_feed = nullptr;
     CCTextInputNode* m_title = nullptr;
@@ -49,11 +49,11 @@ class WatchPopup : public Popup {
         web::WebRequest request;
         request.header("Accept", "application/json");
         if (!m_token.empty()) request.header("Authorization", "Bearer " + m_token);
-        if (method == "GET") m_listener.setFilter(request.get(std::string(API) + path));
+        if (method == "GET") m_listener.spawn(request.get(std::string(API) + path), [this](web::WebResponse response) { onTask(std::move(response)); });
         else {
             request.header("Content-Type", "application/json");
             if (!body.empty()) request.bodyString(body);
-            m_listener.setFilter(request.send(method, std::string(API) + path));
+            m_listener.spawn(request.send(method, std::string(API) + path), [this](web::WebResponse response) { onTask(std::move(response)); });
         }
         status("Connecting to GD+ Watch...");
     }
@@ -143,13 +143,10 @@ class WatchPopup : public Popup {
         send("POST", "/v1/watch/posts/" + m_firstPost + "/comments", WatchRequest::Comment,
             fmt::format(R"({{"body":"{}"}})", escapeJson(body)));
     }
-    void onTask(web::WebTask::Event* event) {
+    void onTask(web::WebResponse response) {
         m_pending = false;
-        if (event->isCancelled()) { status("Request cancelled."); return; }
-        auto response = event->getValue();
-        if (!response) { status("No server response."); return; }
-        if (!response->ok()) {
-            status(fmt::format("Watch service error ({})", response->code()));
+        if (!response.ok()) {
+            status(fmt::format("Watch service error ({})", response.code()));
             return;
         }
         if (m_request == WatchRequest::UploadBinary) {
@@ -158,7 +155,7 @@ class WatchPopup : public Popup {
             send("POST", "/v1/watch/posts", WatchRequest::CreateUploadedPost, body);
             return;
         }
-        auto parsed = response->json();
+        auto parsed = response.json();
         if (!parsed) { status("Couldn't read Watch response."); return; }
         auto data = parsed.unwrap();
         switch (m_request) {
@@ -211,7 +208,7 @@ class WatchPopup : public Popup {
                 web::WebRequest upload;
                 upload.header("Content-Type", m_uploadContentType);
                 upload.body(std::move(m_uploadBytes));
-                m_listener.setFilter(upload.put(m_uploadUrl));
+                m_listener.spawn(upload.put(m_uploadUrl), [this](web::WebResponse response) { onTask(std::move(response)); });
                 status("Uploading video...");
                 return;
             }
@@ -264,7 +261,6 @@ class WatchPopup : public Popup {
         add("Search", menu_selector(WatchPopup::onSearch), -125.f, -72.f);
         add("Trending", menu_selector(WatchPopup::onTrending), 0.f, -72.f);
         add("Following", menu_selector(WatchPopup::onFollowing), 125.f, -72.f);
-        m_listener.bind(this, &WatchPopup::onTask);
         connect();
         return true;
     }
