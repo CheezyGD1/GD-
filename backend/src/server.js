@@ -323,7 +323,7 @@ app.post("/v1/races/quick-match",auth,asyncRoute(async(req,res)=>{
   try {
     await client.query("BEGIN");
     let found=await client.query(`SELECT r.id FROM races r
-      WHERE r.status='waiting' AND r.level_id IS NOT DISTINCT FROM $1
+      WHERE r.status='waiting' AND ($1::bigint IS NULL OR r.level_id=$1)
       AND (SELECT count(*) FROM race_players rp WHERE rp.race_id=r.id)<r.max_players
       AND NOT EXISTS(SELECT 1 FROM race_players mine WHERE mine.race_id=r.id AND mine.player_id=$2)
       ORDER BY CASE WHEN EXISTS (
