@@ -77,7 +77,8 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
         auto body = std::string("{\"baseRevision\":") + std::to_string(m_revision)
             + ",\"operation\":{\"type\":\"snapshot\",\"objects\":\""
             + jsonEscape(snapshot) + "\"}}";
-        m_listener.setFilter(request.bodyString(body).post(
+        request.bodyString(body);
+        m_listener.setFilter(request.send("POST",
             std::string(kAPI) + "/v1/editor/sessions/" + m_session + "/operations"
         ));
     }
