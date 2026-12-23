@@ -29,3 +29,22 @@ CREATE TABLE IF NOT EXISTS race_players (
 );
 CREATE INDEX IF NOT EXISTS races_waiting_idx ON races(status, created_at);
 CREATE INDEX IF NOT EXISTS race_players_player_idx ON race_players(player_id);
+
+CREATE TABLE IF NOT EXISTS friendships (
+  player_a UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  player_b UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (player_a, player_b),
+  CHECK (player_a < player_b)
+);
+CREATE TABLE IF NOT EXISTS friend_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sender_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  receiver_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined','cancelled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (sender_id <> receiver_id)
+);
+CREATE INDEX IF NOT EXISTS friend_requests_inbox_idx ON friend_requests(receiver_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS friend_requests_outbox_idx ON friend_requests(sender_id, status, created_at DESC);
