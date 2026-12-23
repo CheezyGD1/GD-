@@ -89,6 +89,7 @@ class SocialPopup : public Popup {
         if (m_partyId.empty()) { status("No party selected."); return; }
         send("POST", "/v1/parties/" + m_partyId + "/leave", SocialRequest::LeaveParty, "{}");
     }
+    void onLoadChat(CCObject*) { loadMessages(); }
     void onChat(CCObject*) {
         auto body = m_chatInput ? std::string(m_chatInput->getString()) : "";
         if (m_partyId.empty()) { status("Select a party first."); return; }
@@ -226,7 +227,7 @@ class SocialPopup : public Popup {
         add("Invite",menu_selector(SocialPopup::onInvite),-145.f,-22.f);
         add("Leave",menu_selector(SocialPopup::onLeave),-48.f,-22.f);
         add("Chat",menu_selector(SocialPopup::onChat),48.f,-22.f);
-        add("Load Chat",menu_selector(SocialPopup::onRefresh),145.f,-22.f);
+        add("Load Chat",menu_selector(SocialPopup::onLoadChat),145.f,-22.f);
         add("Read New",menu_selector(SocialPopup::onRead),0.f,-53.f);
         m_listener.bind(this,&SocialPopup::onTask);
         refresh();
