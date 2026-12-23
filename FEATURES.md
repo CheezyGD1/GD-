@@ -9,11 +9,12 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 ## GD+ Hub and social foundation
 - [x] Separate GD+, Friends, Social, and Race entry buttons on the Geometry Dash main menu.
 - [x] Native GD+ Hub popup navigation to Friends, Social, and Race.
-- [ ] Watch, Creator, and dedicated Notifications destinations in the hub.
+- [x] Watch and Editor Collab destinations in the hub; Creator studio and dedicated Notifications destination remain planned.
 - [x] Native friend list with online/offline presence, incoming request accept/decline, shareable player IDs, display-name/ID friend requests, and remove-friend action.
 - [ ] Friend profiles, join-friend actions, playing presence, and privacy controls.
 - [x] Native party screen: create a party, invite by GD+ player ID, accept/decline incoming invites, leave a party, and send/read stored chat messages. Backend enforces owner/moderator invite permissions and an eight-member cap.
-- [x] Party member roster, owner-only moderator/member role changes, and permission-checked member removal in the native client.\n- [ ] Public/private invite links.
+- [x] Party member roster, owner-only moderator/member role changes, and permission-checked member removal in the native client.
+- [ ] Public/private invite links.
 - [ ] Group chats independent of parties.
 - [ ] Activity feed for friend activity and creator uploads.
 - [ ] Profile customization: banners, themes, badges, status message, creator showcase.
@@ -27,7 +28,8 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 - [x] Race screen with online room actions and server-backed room state.
 - [ ] Race screen with in-page tabs for Quick Match, Create Room, Friends, Leaderboards, and History.
 - [x] Online race rooms, quick matchmaking, room creation/join, host level selection, and start endpoint.
-- [ ] Full room browser, friend invites, privacy controls, and synchronized level launch.
+- [x] Friend invitations from the race lobby with server-side friend checks and invitation inbox/accept/decline APIs.
+- [ ] Native race invite inbox, full room browser, privacy controls, and synchronized level launch.
 - [ ] Friend challenges and party-to-race flow.
 - [x] Race progress/attempt reporting, player standings, finish places, winner tracking, and in-level progress HUD.
 - [ ] Synchronized countdown, automatic level launch, and reconnect recovery.
@@ -40,19 +42,21 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 - [ ] Tournaments and scheduled community events.
 
 ## Parties, voice, and live presence
-- [ ] Mobile party voice chat with explicit microphone permission, mute/unmute, per-member mute, output selection, and independent voice leave.
+- [ ] Mobile party voice chat with explicit microphone permission, mute/unmute, per-member mute, output selection, and independent voice leave (requires a WebRTC/media SDK).
 - [x] Party text chat history and send-message UI (server-backed polling/refresh).
 - [ ] Live message delivery and member activity.
-- [ ] GD Live: party members can broadcast gameplay to invited viewers.
-- [ ] Live chat, viewer count, stream permissions, moderation, and report/block controls.
+- [x] Live session directory and party-restricted viewer membership APIs (stream transport not configured).
+- [ ] GD Live gameplay broadcasting, ingest, playback, and WebRTC/media transport.
+- [ ] Live chat, viewer count UI, stream permissions, moderation, and report/block controls.
 - [ ] Live notifications for followed creators.
 - [ ] Watch Parties with synchronized playback and party chat.
 - [ ] Live polls and viewer reactions.
 
 ## Watch and creator media
 - [ ] Watch tab with searchable Geometry Dash gameplay videos.
-- [ ] Upload, browse, search, categories, trending/recommended feeds.
-- [ ] Likes, comments, shares, creator follows/subscriptions.
+- [x] Browse a latest-post feed and publish a video/clip by secure HTTPS media URL (external media hosting required).
+- [ ] Direct file upload, transcoding, in-app media playback, search, categories, and recommendations.
+- [x] Likes, comments, saves, creator profiles/follow API, and content reports.
 - [ ] Short gameplay clips.
 - [ ] Video playlists, watch-later list, and creator pages.
 - [ ] Creator live directory and live notifications.
@@ -60,7 +64,8 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 - [ ] Video upload limits, storage quotas, transcoding, and content reporting.
 
 ## Level editor and creator tools
-- [ ] Editor Collab entry button and real-time multi-editor sessions.
+- [x] Editor Collab entry button, room creation, friend invites, member roles, and revisioned operation-log service.
+- [ ] Real-time multi-editor level-object synchronization and editor integration.
 - [ ] Live collaborator cursors, selection/object synchronization, and presence colors.
 - [ ] Owner/editor/viewer roles, invite permissions, and session moderation.
 - [ ] Collaborative change history, per-user undo boundaries, autosave, version history, and restore.
@@ -91,7 +96,8 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 - [ ] iOS-first touch layouts, safe-area handling, accessible hit targets, and low-memory behavior.
 - [ ] Explicit opt-in for microphone/camera access; clear recording/live indicators.
 - [ ] Block, mute, report, rate-limit, and privacy controls throughout social surfaces.
-- [ ] Backend authentication, persistence, realtime events, media storage, and moderation.
+- [x] Backend authentication/persistence for race invites, creator metadata, editor operation logs, party chat events, and report records.
+- [ ] Media storage/transcoding provider, WebRTC voice/live transport, and full moderation tooling.
 - [ ] Offline-safe local features and graceful unavailable-service states.
 - [ ] Automated builds and device testing for the exact Geometry Dash 2.2091 + Geode loader combination.
 
