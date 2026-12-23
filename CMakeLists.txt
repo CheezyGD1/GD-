@@ -5,7 +5,6 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Geode Docker images expose the SDK location as GEODE_SDK in the environment.
-# Promote it to a CMake variable before adding the SDK project.
 if (NOT DEFINED GEODE_SDK AND DEFINED ENV{GEODE_SDK})
     set(GEODE_SDK "$ENV{GEODE_SDK}")
 endif()
@@ -17,5 +16,13 @@ endif()
 add_subdirectory(${GEODE_SDK} geode)
 
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
+
+# The Geode iOS Docker SDK currently does not ship libwebsockets headers.
+# These two editor modules directly include Geode's Cocos WebSocket wrapper,
+# so omit them from iOS until the SDK image provides that dependency.
+if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    list(FILTER SOURCES EXCLUDE REGEX "/(CollabPopup|EditorSync)\\.cpp$")
+endif()
+
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
 setup_geode_mod(${PROJECT_NAME})
