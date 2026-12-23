@@ -102,7 +102,7 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
                 if(sessions)for(auto const& session:sessions.unwrap()){
                     auto id=session["id"].asString();auto name=session["name"].asString();
                     auto role=session["role"].asString();auto revision=session["revision"].asInt();
-                    if(m_sessionId.empty()&&id)m_sessionId=id.unwrap();
+                    if(m_sessionId.empty()&&id){m_sessionId=id.unwrap();Mod::get()->setSavedValue("gdplus-editor-session-id",m_sessionId);}
                     output+=fmt::format("{} [{}] — revision {}\nID: {}\n\n",
                         name?name.unwrap():"Untitled",role?role.unwrap():"member",
                         revision?revision.unwrap():0,id?id.unwrap():"");
@@ -113,7 +113,7 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
             }
             case CollabRequest::Create:{
                 auto session=data["session"];auto id=session["id"].asString();
-                if(id)m_sessionId=id.unwrap();
+                if(id){m_sessionId=id.unwrap();Mod::get()->setSavedValue("gdplus-editor-session-id",m_sessionId);}
                 m_revision=0;status("Collaboration created. Invite a friend by GD+ ID.");connectSocket();list();return;
             }
             case CollabRequest::Invite:status("Friend added as an editor.");onDetails(nullptr);return;
@@ -139,7 +139,7 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
                 }
                 status(fmt::format("{} collaboration operation(s) received. Latest revision {}.",count,m_revision));return;
             }
-            case CollabRequest::Close:status("Collaboration closed.");m_sessionId.clear();list();return;
+            case CollabRequest::Close:status("Collaboration closed.");m_sessionId.clear();Mod::get()->setSavedValue<std::string>("gdplus-editor-session-id","");list();return;
             default:return;
         }
     }
