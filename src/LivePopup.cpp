@@ -151,6 +151,7 @@ class LivePopup : public Popup {
     }
     bool init() override {
         if (!Popup::init(430.f, 360.f)) return false;
+        this->setScale(0.82f);
         setTitle("GD+ LIVE");
         m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
         m_activeRoom = Mod::get()->getSavedValue<std::string>("gdplus-live-room-id", "");

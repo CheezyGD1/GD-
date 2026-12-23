@@ -25,6 +25,7 @@ void showGDPlusCollabPopup() {
 class GDPlusHubPopup : public Popup {
     bool init() override {
         if (!Popup::init(450.f, 270.f)) return false;
+        this->setScale(0.82f);
         setTitle("GD+ HUB");
         auto description = CCLabelBMFont::create(
             "Your Geometry Dash social hub.",
@@ -77,22 +78,22 @@ class $modify(GDPlusMenuLayer, MenuLayer) {
         }
 
         auto hubButton = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("GD+"),
+            ButtonSprite::create("GD+", "goldFont.fnt", "GJ_button_01.png", 0.65f),
             this,
             menu_selector(GDPlusMenuLayer::onGDPlus)
         );
         auto raceButton = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("RACE"),
+            ButtonSprite::create("RACE", "goldFont.fnt", "GJ_button_01.png", 0.65f),
             this,
             menu_selector(GDPlusMenuLayer::onRace)
         );
         auto friendsButton = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("FRIENDS"),
+            ButtonSprite::create("FRIENDS", "goldFont.fnt", "GJ_button_01.png", 0.65f),
             this,
             menu_selector(GDPlusMenuLayer::onFriends)
         );
         auto socialButton = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("SOCIAL"),
+            ButtonSprite::create("SOCIAL", "goldFont.fnt", "GJ_button_01.png", 0.65f),
             this,
             menu_selector(GDPlusMenuLayer::onSocial)
         );

@@ -293,6 +293,7 @@ class SocialPopup : public Popup, public PartySocketDelegate {
     }
     bool init() override {
         if (!Popup::init(420.f, 340.f)) return false;
+        this->setScale(0.82f);
         setTitle("GD+ SOCIAL");
         m_token=Mod::get()->getSavedValue<std::string>("gdplus-race-token","");
         m_status=CCLabelBMFont::create("Loading social...", "chatFont.fnt");

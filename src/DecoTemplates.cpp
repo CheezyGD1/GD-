@@ -151,6 +151,7 @@ class DecoTemplatesPopup : public Popup {
 
     bool init(EditorUI* ui) {
         if (!Popup::init(440.f, 300.f)) return false;
+        this->setScale(0.82f);
         m_ui = ui;
         buildUI();
         return true;
