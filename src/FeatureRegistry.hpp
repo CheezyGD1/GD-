@@ -19,15 +19,15 @@ struct FeatureInfo {
 };
 
 inline constexpr std::array<FeatureInfo, 9> FEATURES{{
-    {"GD+ Hub", FeatureStatus::InProgress, "Main-menu entry point and feature directory."},
-    {"Friends", FeatureStatus::Planned, "Friend profiles, presence, requests, and activity."},
-    {"Parties", FeatureStatus::Planned, "Create parties, invite friends, and group chat."},
+    {"GD+ Hub", FeatureStatus::InProgress, "Main-menu entry point; full navigable hub is still being built."},
+    {"Friends", FeatureStatus::InProgress, "Native friend list, online presence, friend requests, and shareable GD+ IDs; search and profiles remain unfinished."},
+    {"Parties", FeatureStatus::InProgress, "Native party screen supports creation, invite acceptance/decline, friend invites, leaving, and stored text chat."},
     {"Party Voice", FeatureStatus::Planned, "Optional mobile voice with mute and permission controls."},
-    {"Race", FeatureStatus::InProgress, "Separate main-menu Race entry and first screen; online rooms and matchmaking still need backend services."},
+    {"Race", FeatureStatus::InProgress, "Online rooms, quick match, lobby level selection, progress updates, finish order, and race HUD are implemented; launch synchronization and full lobby controls remain."},
     {"Watch", FeatureStatus::Planned, "Creator videos, clips, playlists, and live streams."},
     {"Editor Collab", FeatureStatus::Planned, "Shared editing sessions with roles and version history."},
     {"Deco Templates", FeatureStatus::InProgress, "Save selected objects, preview templates, and place them again."},
-    {"Notifications", FeatureStatus::Planned, "Invites, friend activity, race alerts, and live updates."}
+    {"Notifications", FeatureStatus::InProgress, "Native inbox lists notifications and marks unread items as read; broader event coverage and preferences remain."}
 }};
 
 constexpr std::string_view statusLabel(FeatureStatus status) {
@@ -60,14 +60,14 @@ inline std::string makeHubSummary() {
 inline std::string makeRaceSummary() {
     std::string result = "COMPETE WITH FRIENDS OR FIND A RACE.\n\n";
     result += "QUICK MATCH\n";
-    result += "Find an open race room. Online matchmaking is not connected yet.\n\n";
+    result += "Find or create an online race room using the GD+ service.\n\n";
     result += "CREATE ROOM\n";
-    result += "Private and public rooms with invite codes are planned; room hosting needs the GD+ backend.\n\n";
+    result += "Create an online room for up to eight racers; advanced privacy and invite-code controls remain planned.\n\n";
     result += "FRIENDS\n";
     result += "Challenge a friend or join their race when Friends and Parties are connected.\n\n";
     result += "LEADERBOARDS\n";
     result += "Season rankings, personal records, and race history are planned.\n\n";
-    result += "Race tab shell is in place; no online race is being simulated or falsely marked as live.";
+    result += "Online race service and in-game progress HUD are present; automatic synchronized level launch is not finished.";
     return result;
 }
 
