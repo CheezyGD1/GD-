@@ -366,7 +366,9 @@ class RacePopup : public Popup, public RaceSocketDelegate {
 
     bool init() override {
         if (!Popup::init(360.f, 305.f)) return false;
+#if defined(GDPLUS_IOS_UI)
         this->setScale(0.82f);
+#endif
         this->setTitle("GD+ RACE");
 
         m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");

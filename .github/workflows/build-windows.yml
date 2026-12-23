@@ -1,0 +1,34 @@
+name: Build GD+ (Windows PC)
+
+on:
+  push:
+    branches: [dev/bootstrap, main]
+  pull_request:
+    branches: [dev/bootstrap, main]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build Windows .geode (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build Windows with Geode Docker
+        uses: geode-sdk/build-geode-mod-docker@v1
+        with:
+          sdk: latest
+          target: win
+          upload: true
+      - name: Verify Windows package
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="$(find . -type f -name 'cheezy.gdplus.geode' -print -quit)"
+          test -n "$package" || { echo "::error::Geode Windows package was not produced"; exit 1; }
+          tmp="$(mktemp -d)"
+          unzip -q "$package" -d "$tmp"
+          test -f "$tmp/mod.json"
+          test -s "$tmp/cheezy.gdplus.dll" || { echo "::error::Windows DLL missing from package"; find "$tmp" -maxdepth 2 -type f; exit 1; }
+          echo "Verified Windows package: $package"

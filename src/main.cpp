@@ -25,7 +25,9 @@ void showGDPlusCollabPopup() {
 class GDPlusHubPopup : public Popup {
     bool init() override {
         if (!Popup::init(450.f, 270.f)) return false;
+#if defined(GDPLUS_IOS_UI)
         this->setScale(0.82f);
+#endif
         setTitle("GD+ HUB");
         auto description = CCLabelBMFont::create(
             "Your Geometry Dash social hub.",

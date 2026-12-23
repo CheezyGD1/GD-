@@ -206,7 +206,9 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
     }
     bool init() override{
         if(!Popup::init(420.f,340.f))return false;
+#if defined(GDPLUS_IOS_UI)
         this->setScale(0.82f);
+#endif
         setTitle("GD+ EDITOR COLLAB");
         m_token=Mod::get()->getSavedValue<std::string>("gdplus-race-token","");
         m_status=CCLabelBMFont::create("Loading collaborations...","chatFont.fnt");

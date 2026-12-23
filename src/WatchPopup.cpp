@@ -227,7 +227,9 @@ class WatchPopup : public Popup {
     }
     bool init() override {
         if (!Popup::init(420.f, 390.f)) return false;
+#if defined(GDPLUS_IOS_UI)
         this->setScale(0.82f);
+#endif
         setTitle("GD+ WATCH");
         m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
         m_status = CCLabelBMFont::create("Loading Watch...", "chatFont.fnt");

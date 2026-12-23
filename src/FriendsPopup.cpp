@@ -198,7 +198,9 @@ class FriendsPopup : public Popup {
 
     bool init() override {
         if (!Popup::init(360.f, 345.f)) return false;
+#if defined(GDPLUS_IOS_UI)
         this->setScale(0.82f);
+#endif
         setTitle("GD+ FRIENDS");
         m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
 
