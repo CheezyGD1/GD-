@@ -19,4 +19,5 @@ bool place(EditorUI* ui, Item const& item, std::string& message);
 bool rename(size_t index, std::string const& name, std::string& message);
 bool erase(size_t index, std::string& message);
 bool importFile(asp::fs::Path const& path, std::string& message);
+bool exportFile(size_t index, asp::fs::Path const& path, std::string& message);
 } // namespace gdplus::templates
