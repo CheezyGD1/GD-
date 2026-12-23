@@ -2,6 +2,8 @@
 #include <Geode/utils/web.hpp>
 #include <Geode/cocos/extensions/network/WebSocket.h>
 #include <charconv>
+#include <algorithm>
+#include <cstdint>
 #include <chrono>
 #include <string>
 
