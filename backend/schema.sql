@@ -48,3 +48,48 @@ CREATE TABLE IF NOT EXISTS friend_requests (
 );
 CREATE INDEX IF NOT EXISTS friend_requests_inbox_idx ON friend_requests(receiver_id, status, created_at DESC);
 CREATE INDEX IF NOT EXISTS friend_requests_outbox_idx ON friend_requests(sender_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS parties (
+  id UUID PRIMARY KEY,
+  name VARCHAR(32) NOT NULL,
+  owner_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS party_members (
+  party_id UUID NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner','moderator','member')),
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (party_id,player_id)
+);
+CREATE TABLE IF NOT EXISTS party_invites (
+  id UUID PRIMARY KEY,
+  party_id UUID NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  sender_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  receiver_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined','cancelled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (sender_id <> receiver_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS party_invites_pending_idx ON party_invites(party_id,receiver_id) WHERE status='pending';
+CREATE TABLE IF NOT EXISTS party_messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  party_id UUID NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  body VARCHAR(500) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS party_messages_timeline_idx ON party_messages(party_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS notifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  type VARCHAR(32) NOT NULL,
+  title VARCHAR(100) NOT NULL,
+  body VARCHAR(500) NOT NULL DEFAULT '',
+  reference_id UUID,
+  read_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notifications_inbox_idx ON notifications(player_id,created_at DESC);
