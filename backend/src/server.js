@@ -151,7 +151,7 @@ app.post("/v1/races/quick-match",auth,asyncRoute(async(req,res)=>{
         JOIN friendships f ON (f.player_a=LEAST(existing.player_id,$2::uuid) AND f.player_b=GREATEST(existing.player_id,$2::uuid))
         WHERE existing.race_id=r.id
       ) THEN 0 ELSE 1 END, r.created_at
-      FOR UPDATE OF r SKIP LOCKED LIMIT 1`,[req.body?.levelId ?? null,player.id]);
+      LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,[req.body?.levelId ?? null,player.id]);
     let raceId;
     if(found.rowCount){raceId=found.rows[0].id;await client.query("INSERT INTO race_players(race_id,player_id) VALUES($1,$2)",[raceId,player.id]);}
     else {raceId=randomUUID();await client.query("INSERT INTO races(id,status,host_id,level_id,level_name) VALUES($1,'waiting',$2,$3,$4)",[raceId,player.id,req.body?.levelId ?? null,String(req.body?.levelName||"Choose a level").slice(0,100)]);await client.query("INSERT INTO race_players(race_id,player_id) VALUES($1,$2)",[raceId,player.id]);}
