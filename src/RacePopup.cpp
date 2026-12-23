@@ -247,6 +247,14 @@ class RacePopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
             auto raceStatus = data["race"]["status"].asString();
             auto levelName = data["race"]["levelName"].asString();
             auto winnerId = data["race"]["winnerId"].asString();
+            auto startAtMs = data["race"]["startAtMs"].asInt();
+            auto levelId = data["race"]["levelId"].asInt();
+            if (startAtMs && startAtMs.unwrap() > 0) {
+                Mod::get()->setSavedValue("gdplus-race-start-at-ms", static_cast<int64_t>(startAtMs.unwrap()));
+            }
+            if (levelId && levelId.unwrap() > 0) {
+                Mod::get()->setSavedValue("gdplus-race-level", static_cast<int>(levelId.unwrap()));
+            }
             auto playersNow = data["race"]["players"].asArray();
             size_t playerCount = playersNow ? playersNow.unwrap().size() : 0;
             std::string racerLines;
@@ -277,7 +285,17 @@ class RacePopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
                 Mod::get()->setSavedValue("gdplus-race-level", m_pendingLevelId);
                 setStatus("Level saved. Get at least 2 racers, then start.");
             }
-            else if (m_request == RequestKind::StartRace) setStatus("Race started! Play the selected level in Geometry Dash.");
+            else if (m_request == RequestKind::StartRace) {
+                Mod::get()->setSavedValue("gdplus-race-status", std::string("countdown"));
+                setStatus("Race countdown started! Everyone launches together in 5 seconds.");
+            }
+            else if (raceStatus && raceStatus.unwrap() == "waiting" && startAtMs && startAtMs.unwrap() > 0) {
+                setStatus("Race countdown is synchronized. Preparing the selected level...");
+            }
+            else if (raceStatus && raceStatus.unwrap() == "racing") {
+                Mod::get()->setSavedValue("gdplus-race-status", std::string("racing"));
+                setStatus("Race is live! Launching the selected level...");
+            }
             else if (raceStatus && raceStatus.unwrap() == "finished") {
                 setStatus(winnerId && !winnerId.unwrap().empty()
                     ? fmt::format("Race complete! Winner ID: {}", winnerId.unwrap())
