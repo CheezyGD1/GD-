@@ -79,3 +79,9 @@ Apply the additive party and notification tables in `schema.sql` before using th
 - `PATCH /v1/me/presence` updates activity (`online`, `building`, `racing`, `recording`, `watching`, or `away`) and optional current level ID.
 - `GET /v1/players/:id/profile` enforces profile visibility and returns activity, status, current level ID, and online state.
 - Friend list rows now include activity and status message.
+
+
+### Creator playlists and feed discovery
+- `GET /v1/watch/feed?sort=latest|trending|following&q=<search>` — latest, most-liked, followed-creator feed, and title/creator search.
+- `POST /v1/watch/playlists`, `GET /v1/watch/playlists/me`, `GET /v1/watch/playlists/:id`, `POST /v1/watch/playlists/:id/posts`, and `DELETE /v1/watch/playlists/:id/posts/:postId`.
+- New uploads create inbox notifications for the creator's followers.
