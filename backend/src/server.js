@@ -97,6 +97,8 @@ app.post("/v1/friends/requests",auth,asyncRoute(async(req,res)=>{
   if(prior.rowCount)return res.status(409).json({error:"A pending request already exists."});
   const result=await pool.query(`INSERT INTO friend_requests(sender_id,receiver_id)
     VALUES($1,$2) RETURNING id`,[req.player.sub,target]);
+  await pool.query(`INSERT INTO notifications(player_id,type,title,body,reference_id)
+    VALUES($1,'friend_request','Friend request','You received a GD+ friend request.',$2)`,[target,result.rows[0].id]);
   res.status(201).json({requestId:result.rows[0].id});
 }));
 app.post("/v1/friends/requests/:id/accept",auth,asyncRoute(async(req,res)=>{
@@ -109,6 +111,8 @@ app.post("/v1/friends/requests/:id/accept",auth,asyncRoute(async(req,res)=>{
     const {sender_id,receiver_id}=request.rows[0];
     await client.query("INSERT INTO friendships(player_a,player_b) VALUES(LEAST($1::uuid,$2::uuid),GREATEST($1::uuid,$2::uuid)) ON CONFLICT DO NOTHING",[sender_id,receiver_id]);
     await client.query("UPDATE friend_requests SET status='accepted',updated_at=now() WHERE id=$1",[req.params.id]);
+    await client.query(`INSERT INTO notifications(player_id,type,title,body,reference_id)
+      VALUES($1,'friend_accepted','Friend request accepted','Your GD+ friend request was accepted.',$2)`,[sender_id,req.params.id]);
     await client.query("COMMIT");
     res.json({ok:true});
   }catch(err){await client.query("ROLLBACK");throw err;}finally{client.release();}
