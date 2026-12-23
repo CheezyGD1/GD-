@@ -101,7 +101,7 @@ class WatchPopup : public Popup {
                 if (!bytes) { self->status("Could not read the selected video."); return; }
                 self->m_uploadBytes = std::move(bytes).unwrap();
                 if (self->m_uploadBytes.empty() || self->m_uploadBytes.size() > 100 * 1024 * 1024) {
-                    m_uploadBytes.clear();
+                    self->m_uploadBytes.clear();
                     self->status("Video must be between 1 byte and 100 MB.");
                     return;
                 }
