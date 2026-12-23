@@ -9,7 +9,7 @@ void showGDPlusFriendsPopup();
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, SetLevel, StartRace, RoomStatus, PollRoom };
+enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, History, SetLevel, StartRace, RoomStatus, PollRoom };
 
 class RacePopup : public Popup {
     EventListener<web::WebTask> m_listener;
@@ -57,6 +57,10 @@ class RacePopup : public Popup {
     }
 
     void onFriends(CCObject*) { showGDPlusFriendsPopup(); }
+    void onHistory(CCObject*) {
+        if (m_token.empty()) return ensureSession();
+        send("GET", "/v1/races/history", RequestKind::History);
+    }
 
     void onQuickMatch(CCObject*) {
         if (m_token.empty()) return ensureSession();
@@ -210,6 +214,29 @@ class RacePopup : public Popup {
             return;
         }
 
+
+        if (m_request == RequestKind::History) {
+            auto stats=data["stats"];
+            auto races=stats["races"].asInt(); auto wins=stats["wins"].asInt();
+            auto finishes=stats["finishes"].asInt(); auto avg=stats["avgAttempts"].asDouble();
+            auto best=stats["bestProgress"].asInt();
+            std::string summary=fmt::format("RACE RECORD\\n{} races • {} wins • {} finishes\\nAvg attempts: {} • Best: {}%\\n",
+                races ? races.unwrap() : 0,wins ? wins.unwrap() : 0,finishes ? finishes.unwrap() : 0,
+                avg ? avg.unwrap() : 0.0,best ? best.unwrap() : 0);
+            auto history=data["history"].asArray();
+            if(history) for(auto const& item:history.unwrap()) {
+                auto level=item["level_name"].asString(); auto place=item["finish_place"].asInt();
+                auto attempts=item["attempts"].asInt(); auto winner=item["winner_name"].asString();
+                summary+=fmt::format("\\n{} — #{} • {} attempts • winner {}",
+                    level ? level.unwrap() : "Level",place ? place.unwrap() : 0,
+                    attempts ? attempts.unwrap() : 0,winner ? winner.unwrap() : "Unknown");
+            }
+            if(!history || history.unwrap().empty()) summary+="\\nNo completed races yet.";
+            if(m_roomInfo)m_roomInfo->setString(summary.c_str());
+            setStatus("Race history loaded.");
+            return;
+        }
+
         if (m_request == RequestKind::OpenRooms) {
             auto races = data["races"].asArray();
             size_t count = races ? races.unwrap().size() : 0;
@@ -254,6 +281,10 @@ class RacePopup : public Popup {
             ButtonSprite::create("Friends", "goldFont.fnt", "GJ_button_02.png", .58f),
             this, menu_selector(RacePopup::onFriends));
         m_buttonMenu->addChildAtPosition(friends, Anchor::Top, {128.f, -66.f});
+        auto history = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("History", "goldFont.fnt", "GJ_button_02.png", .58f),
+            this, menu_selector(RacePopup::onHistory));
+        m_buttonMenu->addChildAtPosition(history, Anchor::Top, {-128.f, -66.f});
 
         auto quick = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Quick Match", "goldFont.fnt", "GJ_button_01.png", .75f),
