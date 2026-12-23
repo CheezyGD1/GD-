@@ -1,5 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/cocos/extensions/network/WebSocket.h>
 #include <string>
 #include <vector>
 
@@ -19,8 +20,9 @@ std::string jsonEscape(std::string value) {
     return out;
 }
 
-class SocialPopup : public Popup {
+class SocialPopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
     EventListener<web::WebTask> m_listener;
+    cocos2d::extension::WebSocket* m_socket = nullptr;
     CCLabelBMFont* m_status = nullptr;
     CCLabelBMFont* m_content = nullptr;
     CCTextInputNode* m_partyName = nullptr;
@@ -61,6 +63,28 @@ class SocialPopup : public Popup {
     void loadParties() { send("GET", "/v1/parties/me", SocialRequest::Parties); }
     void loadInvites() { send("GET", "/v1/party-invites", SocialRequest::Invites); }
     void loadNotifications() { send("GET", "/v1/notifications", SocialRequest::Notifications); }
+    void connectPartySocket() {
+        if (m_partyId.empty() || m_token.empty()) return;
+        if (m_socket) { m_socket->close(); delete m_socket; m_socket = nullptr; }
+        auto url = std::string("wss://gdplus-race-api.onrender.com/?partyId=") + m_partyId + "&token=" + m_token;
+        m_socket = new cocos2d::extension::WebSocket();
+        if (!m_socket->init(*this, url)) { delete m_socket; m_socket = nullptr; status("Realtime chat unavailable; manual refresh still works."); }
+    }
+    void onOpen(cocos2d::extension::WebSocket*) override { status("Party realtime connection ready."); }
+    void onMessage(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::Data const& message) override {
+        if (!message.bytes || message.len <= 0) return;
+        auto parsed = matjson::parse(std::string(message.bytes, static_cast<size_t>(message.len)));
+        if (!parsed) return;
+        auto data = parsed.unwrap(); auto event = data["event"].asString();
+        if (!event || event.unwrap() != "party.message") return;
+        auto payload = data["data"]; auto body = payload["body"].asString(); if (!body) return;
+        auto name = payload["name"].asString();
+        m_summary += fmt::format("\n{}: {}", name ? name.unwrap() : "Party member", body.unwrap());
+        if (m_content) m_content->setString(m_summary.c_str());
+    }
+    void onClose(cocos2d::extension::WebSocket*) override { m_socket = nullptr; status("Party realtime connection closed."); }
+    void onError(cocos2d::extension::WebSocket*, cocos2d::extension::WebSocket::ErrorCode) override { status("Party realtime connection error; chat refresh remains available."); }
+    ~SocialPopup() override { if (m_socket) { m_socket->close(); delete m_socket; m_socket = nullptr; } }
     void loadMembers() {
         if (m_partyId.empty()) { status("Create or join a party first."); return; }
         send("GET", "/v1/parties/" + m_partyId + "/members", SocialRequest::PartyMembers);
@@ -156,6 +180,7 @@ class SocialPopup : public Popup {
                 }
                 if (!parties || parties.unwrap().empty()) text += "No party yet. Create one or accept an invite.\n";
                 if (m_partyId.empty()) m_partyId = m_firstParty;
+                if (!m_partyId.empty()) connectPartySocket();
                 if (m_content) m_content->setString(text.c_str());
                 loadInvites();
                 return;
