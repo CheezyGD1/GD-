@@ -59,9 +59,12 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 - [x] Browse a latest-post feed and publish a video/clip by secure HTTPS media URL (external media hosting required).
 - [x] Private Neon Object Storage bucket and signed MP4/WebM/MOV upload/download API (100 MB limit).
 - [ ] Native iOS file picker/upload UI, transcoding, in-app media playback, search, categories, and recommendations.
-- [x] Likes, comments, saves, creator profiles/follow API, and content reports.
+- [x] Likes, comments, saves, creator profiles/follow API, content reports, follower upload notifications, and creator playlists.
+- [x] Latest, trending, followed-creator, and title/creator search feeds.
 - [ ] Short gameplay clips.
-- [ ] Video playlists, watch-later list, and creator pages.
+- [x] Playlist create/list/view/add/remove APIs and watch-later saved list.
+- [x] Creator profile API.
+- [ ] Native playlist manager and creator page UI.
 - [ ] Creator live directory and live notifications.
 - [ ] Creator studio for uploads, drafts, analytics, and moderation.
 - [ ] Video upload limits, storage quotas, transcoding, and content reporting.
