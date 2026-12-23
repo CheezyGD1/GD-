@@ -1,0 +1,154 @@
+#include <Geode/Geode.hpp>
+#include <Geode/utils/web.hpp>
+#include <string>
+
+using namespace geode::prelude;
+
+namespace {
+constexpr auto API="https://gdplus-race-api.onrender.com";
+enum class CollabRequest { None, Session, List, Create, Invite, Details, Operations, Close };
+
+class CollabPopup : public Popup {
+    EventListener<web::WebTask> m_listener;
+    CCLabelBMFont* m_status=nullptr;
+    CCLabelBMFont* m_content=nullptr;
+    CCTextInputNode* m_name=nullptr;
+    CCTextInputNode* m_friend=nullptr;
+    std::string m_token;
+    std::string m_sessionId;
+    int m_revision=0;
+    CollabRequest m_request=CollabRequest::None;
+    bool m_pending=false;
+
+    void status(std::string const& value){if(m_status)m_status->setString(value.c_str());}
+    void send(std::string const& method,std::string const& path,CollabRequest kind,std::string const& body={}){
+        if(m_pending)return;
+        m_pending=true;m_request=kind;
+        web::WebRequest request;
+        request.header("Accept","application/json");
+        if(!m_token.empty())request.header("Authorization","Bearer "+m_token);
+        if(method=="GET")m_listener.setFilter(request.get(std::string(API)+path));
+        else{request.header("Content-Type","application/json");if(!body.empty())request.bodyString(body);m_listener.setFilter(request.send(method,std::string(API)+path));}
+        status("Connecting...");
+    }
+    void connect(){
+        if(m_token.empty())send("POST","/v1/session",CollabRequest::Session,R"({"displayName":"GD+ Player"})");
+        else list();
+    }
+    void list(){send("GET","/v1/editor/sessions",CollabRequest::List);}
+    void onRefresh(CCObject*){list();}
+    void onCreate(CCObject*){
+        auto name=m_name?std::string(m_name->getString()):"";
+        if(name.empty())name="GD+ Collab";
+        send("POST","/v1/editor/sessions",CollabRequest::Create,fmt::format(R"({{"name":"{}"}})",name));
+    }
+    void onInvite(CCObject*){
+        auto id=m_friend?std::string(m_friend->getString()):"";
+        if(m_sessionId.empty()||id.size()!=36){status("Create/select a session and enter a friend's 36-character ID.");return;}
+        send("POST","/v1/editor/sessions/"+m_sessionId+"/invites",CollabRequest::Invite,
+            fmt::format(R"({{"playerId":"{}"}})",id));
+    }
+    void onDetails(CCObject*){
+        if(m_sessionId.empty()){status("Create or refresh to select a collaboration.");return;}
+        send("GET","/v1/editor/sessions/"+m_sessionId,CollabRequest::Details);
+    }
+    void onSync(CCObject*){
+        if(m_sessionId.empty()){status("Select a collaboration first.");return;}
+        send("GET","/v1/editor/sessions/"+m_sessionId+"/operations?after="+std::to_string(m_revision),CollabRequest::Operations);
+    }
+    void onClose(CCObject*){
+        if(m_sessionId.empty()){status("Select a collaboration first.");return;}
+        send("POST","/v1/editor/sessions/"+m_sessionId+"/close",CollabRequest::Close,"{}");
+    }
+    void onTask(web::WebTask::Event* event){
+        m_pending=false;
+        if(event->isCancelled()){status("Request cancelled.");return;}
+        auto response=event->getValue();
+        if(!response){status("No server response.");return;}
+        if(!response->ok()){status(fmt::format("Collab service error ({})",response->code()));return;}
+        auto parsed=response->json();
+        if(!parsed){status("Couldn't read collaboration response.");return;}
+        auto data=parsed.unwrap();
+        switch(m_request){
+            case CollabRequest::Session:{
+                auto token=data["token"].asString();
+                if(!token){status("Could not create GD+ session.");return;}
+                m_token=token.unwrap();Mod::get()->setSavedValue("gdplus-race-token",m_token);list();return;
+            }
+            case CollabRequest::List:{
+                auto sessions=data["sessions"].asArray();
+                std::string output="YOUR COLLABORATIONS\n\n";
+                if(sessions)for(auto const& session:sessions.unwrap()){
+                    auto id=session["id"].asString();auto name=session["name"].asString();
+                    auto role=session["role"].asString();auto revision=session["revision"].asInt();
+                    if(m_sessionId.empty()&&id)m_sessionId=id.unwrap();
+                    output+=fmt::format("{} [{}] — revision {}\nID: {}\n\n",
+                        name?name.unwrap():"Untitled",role?role.unwrap():"member",
+                        revision?revision.unwrap():0,id?id.unwrap():"");
+                }
+                if(!sessions||sessions.unwrap().empty())output+="No open collaboration rooms yet. Create one and invite a friend.\n";
+                if(m_content)m_content->setString(output.c_str());
+                status(fmt::format("{} collaboration room(s).",sessions?sessions.unwrap().size():0));return;
+            }
+            case CollabRequest::Create:{
+                auto session=data["session"];auto id=session["id"].asString();
+                if(id)m_sessionId=id.unwrap();
+                m_revision=0;status("Collaboration created. Invite a friend by GD+ ID.");list();return;
+            }
+            case CollabRequest::Invite:status("Friend added as an editor.");onDetails(nullptr);return;
+            case CollabRequest::Details:{
+                auto session=data["session"];auto name=session["name"].asString();auto revision=session["revision"].asInt();
+                if(revision)m_revision=revision.unwrap();
+                auto members=data["members"].asArray();
+                std::string output=fmt::format("SESSION: {}\nREVISION: {}\n\nMEMBERS\n",
+                    name?name.unwrap():"Collaboration",m_revision);
+                if(members)for(auto const& member:members.unwrap()){
+                    auto memberName=member["name"].asString();auto role=member["role"].asString();auto online=member["online"].asBool();
+                    output+=fmt::format("{} {} [{}]\n",online&&online.unwrap()?"[ONLINE]":"[OFFLINE]",
+                        memberName?memberName.unwrap():"Player",role?role.unwrap():"viewer");
+                }
+                if(m_content)m_content->setString(output.c_str());
+                status("Session details loaded. Editor operation sync is available through the service.");return;
+            }
+            case CollabRequest::Operations:{
+                auto operations=data["operations"].asArray();int count=0;
+                if(operations)for(auto const& operation:operations.unwrap()){
+                    auto revision=operation["revision"].asInt();if(revision&&revision.unwrap()>m_revision)m_revision=revision.unwrap();++count;
+                }
+                status(fmt::format("{} collaboration operation(s) received. Latest revision {}.",count,m_revision));return;
+            }
+            case CollabRequest::Close:status("Collaboration closed.");m_sessionId.clear();list();return;
+            default:return;
+        }
+    }
+    bool init() override{
+        if(!Popup::init(420.f,340.f))return false;
+        setTitle("GD+ EDITOR COLLAB");
+        m_token=Mod::get()->getSavedValue<std::string>("gdplus-race-token","");
+        m_status=CCLabelBMFont::create("Loading collaborations...","chatFont.fnt");
+        m_status->setScale(.38f);m_mainLayer->addChildAtPosition(m_status,Anchor::Top,{0.f,-30.f});
+        m_content=CCLabelBMFont::create("Loading...","chatFont.fnt");
+        m_content->setScale(.34f);m_content->setAnchorPoint({0.f,1.f});m_content->setAlignment(kCCTextAlignmentLeft);
+        m_content->setDimensions({370.f,145.f});m_mainLayer->addChildAtPosition(m_content,Anchor::Center,{-178.f,25.f});
+        m_name=CCTextInputNode::create(155.f,22.f,"Session name","bigFont.fnt");
+        m_friend=CCTextInputNode::create(190.f,22.f,"Friend GD+ ID","bigFont.fnt");
+        m_mainLayer->addChildAtPosition(m_name,Anchor::Bottom,{-112.f,82.f});
+        m_mainLayer->addChildAtPosition(m_friend,Anchor::Bottom,{105.f,82.f});
+        auto add=[this](char const* label,auto handler,float x,float y){
+            auto item=CCMenuItemSpriteExtra::create(ButtonSprite::create(label,"goldFont.fnt","GJ_button_01.png",.5f),this,handler);
+            m_buttonMenu->addChildAtPosition(item,Anchor::Bottom,{x,y});
+        };
+        add("Refresh",menu_selector(CollabPopup::onRefresh),-145.f,35.f);
+        add("Create",menu_selector(CollabPopup::onCreate),-48.f,35.f);
+        add("Details",menu_selector(CollabPopup::onDetails),48.f,35.f);
+        add("Invite",menu_selector(CollabPopup::onInvite),145.f,35.f);
+        add("Sync Log",menu_selector(CollabPopup::onSync),-80.f,4.f);
+        add("Close Room",menu_selector(CollabPopup::onClose),80.f,4.f);
+        m_listener.bind(this,&CollabPopup::onTask);
+        connect();return true;
+    }
+public:
+    static CollabPopup* create(){auto ret=new CollabPopup();if(ret&&ret->init()){ret->autorelease();return ret;}CC_SAFE_DELETE(ret);return nullptr;}
+};
+}
+void showGDPlusCollabPopup(){if(auto popup=CollabPopup::create())popup->show();}
