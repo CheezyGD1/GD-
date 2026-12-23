@@ -356,6 +356,13 @@ app.post("/v1/races/:id/finish",auth,asyncRoute(async(req,res)=>{
     const snapshot=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.finished",snapshot);res.json({race:snapshot});
   }catch(e){await client.query("ROLLBACK");throw e;}finally{client.release();}
 }));
+
+app.get("/v1/races/history",auth,asyncRoute(async(req,res)=>{
+  const stats=await pool.query("SELECT count(*)::int AS races,count(*) FILTER(WHERE rp.finish_place=1)::int AS wins,count(*) FILTER(WHERE rp.finish_place IS NOT NULL)::int AS finishes,COALESCE(round(avg(rp.attempts)::numeric,1),0) AS avg_attempts,COALESCE(max(rp.best_progress),0)::int AS best_progress FROM race_players rp JOIN races r ON r.id=rp.race_id WHERE rp.player_id=$1 AND r.status='finished'",[req.player.sub]);
+  const history=await pool.query("SELECT r.id,r.level_name,r.level_id,r.finished_at,winner.display_name AS winner_name,rp.finish_place,rp.attempts,rp.best_progress,(SELECT count(*)::int FROM race_players allp WHERE allp.race_id=r.id) AS player_count FROM race_players rp JOIN races r ON r.id=rp.race_id LEFT JOIN players winner ON winner.id=r.winner_id WHERE rp.player_id=$1 AND r.status='finished' ORDER BY r.finished_at DESC LIMIT 25",[req.player.sub]);
+  const row=stats.rows[0];
+  res.json({stats:{races:row.races,wins:row.wins,finishes:row.finishes,avgAttempts:Number(row.avg_attempts),bestProgress:row.best_progress},history:history.rows});
+}));
 app.get("/v1/races/:id",auth,asyncRoute(async(req,res)=>{
   const race=await raceSnapshot(req.params.id);if(!race)return res.status(404).json({error:"Race not found"});
   if(!race.players.some(p=>p.id===req.player.sub))return res.status(403).json({error:"Join this race to view it"});
