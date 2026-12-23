@@ -239,7 +239,8 @@ class DecoTemplatesPopup : public Popup {
 
     void onAdd(CCObject*) {
         std::string message;
-        auto name = m_nameInput ? std::string(m_nameInput->getString()) : std::string();\n        if (!gdplus::templates::saveSelection(m_ui, message, name)) {
+        auto name = m_nameInput ? std::string(m_nameInput->getString()) : std::string();
+        if (!gdplus::templates::saveSelection(m_ui, message, name)) {
             FLAlertLayer::create("Deco Templates", message, "OK")->show();
             return;
         }
