@@ -246,6 +246,9 @@ class $modify(GDPlusRaceMenuLayer, MenuLayer) {
 
     bool init() {
         if (!MenuLayer::init()) return false;
+        g_raceLaunchLevel = nullptr;
+        g_raceLaunchRequested = false;
+        g_raceDownloadPending = false;
         m_fields->raceListener.bind(this, &GDPlusRaceMenuLayer::onRaceSnapshot);
         schedule(schedule_selector(GDPlusRaceMenuLayer::pollRace), 0.75f);
         return true;
