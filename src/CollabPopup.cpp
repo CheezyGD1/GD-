@@ -7,7 +7,7 @@ using namespace geode::prelude;
 
 namespace {
 constexpr auto API="https://gdplus-race-api.onrender.com";
-enum class CollabRequest { None, Session, List, Create, Invite, Details, Operations, History, Chat, Restore, Close };
+enum class CollabRequest { None, Session, List, Create, Invite, Details, Operations, History, Chat, Restore, Role, Leave, Close };
 
 class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
     EventListener<web::WebTask> m_listener;
@@ -179,6 +179,14 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
                 if(!history||history.unwrap().empty())output+="No saved revisions yet.\n";
                 if(m_content)m_content->setString(output.c_str());status("History loaded.");return;
             }
+            case CollabRequest::Role:{status("Collaborator permissions updated.");return;}
+            case CollabRequest::Leave:{
+                m_sessionId.clear();m_revision=0;
+                Mod::get()->setSavedValue<std::string>("gdplus-editor-session-id","");
+                status("You left the collaboration.");
+                if(m_socket){m_socket->close();delete m_socket;m_socket=nullptr;}
+                list();return;
+            }
             case CollabRequest::Restore:{
                 auto revision=data["revision"].asInt();
                 if(revision)m_revision=revision.unwrap();
@@ -225,6 +233,9 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
         add("Send Chat",menu_selector(CollabPopup::onChat),-125.f,4.f);
         add("History",menu_selector(CollabPopup::onHistory),0.f,4.f);
         add("Restore",menu_selector(CollabPopup::onRestore),125.f,4.f);
+        add("Viewer",menu_selector(CollabPopup::onMakeViewer),-145.f,-24.f);
+        add("Editor",menu_selector(CollabPopup::onMakeEditor),-48.f,-24.f);
+        add("Leave",menu_selector(CollabPopup::onLeave),48.f,-24.f);
         add("Refresh",menu_selector(CollabPopup::onRefresh),-145.f,35.f);
         add("Create",menu_selector(CollabPopup::onCreate),-48.f,35.f);
         add("Details",menu_selector(CollabPopup::onDetails),48.f,35.f);
