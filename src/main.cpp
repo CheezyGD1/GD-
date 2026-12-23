@@ -21,7 +21,7 @@ class GDPlusHubPopup : public Popup {
             "chatFont.fnt"
         );
         description->setScale(.42f);
-        description->setDimensions({285.f, 48.f});
+        description->setWidth(285.f);
         m_mainLayer->addChildAtPosition(description, Anchor::Center, {0.f, 38.f});
         auto add = [this](char const* title, auto callback, float x) {
             auto button = CCMenuItemSpriteExtra::create(
