@@ -73,6 +73,30 @@ app.post("/v1/session", asyncRoute(async(req,res)=>{
   res.json({ player:result.rows[0], token:issueToken(result.rows[0]) });
 }));
 app.get("/v1/me",auth,asyncRoute(async(req,res)=>res.json({player:await playerFrom(req)})));
+app.patch("/v1/me/profile",auth,asyncRoute(async(req,res)=>{
+  const displayName=String(req.body?.displayName||"").trim().replace(/[^\\p{L}\\p{N}_ -]/gu,"").slice(0,24);
+  const statusMessage=String(req.body?.statusMessage||"").trim().slice(0,80);
+  const visibility=["public","friends","private"].includes(req.body?.visibility)?req.body.visibility:"friends";
+  if(displayName.length<2)return res.status(400).json({error:"Display name must be at least 2 characters."});
+  const result=await pool.query("UPDATE players SET display_name=$2,status_message=$3,profile_visibility=$4 WHERE id=$1 RETURNING id,display_name,status_message,profile_visibility,activity,current_level_id",[req.player.sub,displayName,statusMessage,visibility]);
+  res.json({profile:result.rows[0]});
+}));
+app.patch("/v1/me/presence",auth,asyncRoute(async(req,res)=>{
+  const allowed=["online","building","racing","recording","watching","away"];
+  const activity=allowed.includes(req.body?.activity)?req.body.activity:"online";
+  const levelId=Number(req.body?.levelId);
+  await pool.query("UPDATE players SET activity=$2,current_level_id=$3,last_seen_at=now() WHERE id=$1",[req.player.sub,activity,Number.isSafeInteger(levelId)&&levelId>0?levelId:null]);
+  res.json({ok:true,activity});
+}));
+app.get("/v1/players/:id/profile",auth,asyncRoute(async(req,res)=>{
+  const friend=await pool.query("SELECT 1 FROM friendships WHERE player_a=LEAST($1::uuid,$2::uuid) AND player_b=GREATEST($1::uuid,$2::uuid)",[req.player.sub,req.params.id]);
+  const result=await pool.query("SELECT id,display_name,status_message,profile_visibility,activity,current_level_id,last_seen_at FROM players WHERE id=$1",[req.params.id]);
+  if(!result.rowCount)return res.status(404).json({error:"Player not found."});
+  const profile=result.rows[0];
+  if(profile.profile_visibility==="private"&&req.player.sub!==req.params.id)return res.status(403).json({error:"This profile is private."});
+  if(profile.profile_visibility==="friends"&&!friend.rowCount&&req.player.sub!==req.params.id)return res.status(403).json({error:"Add this player as a friend to view their profile."});
+  res.json({profile:{...profile,online:Date.now()-new Date(profile.last_seen_at).getTime()<90000}});
+}));
 app.get("/v1/players/search",auth,asyncRoute(async(req,res)=>{
   const query=String(req.query.q||"").trim().slice(0,24);
   if(query.length<2)return res.json({players:[]});
