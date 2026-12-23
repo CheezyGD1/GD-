@@ -192,7 +192,7 @@ class RacePopup : public Popup, public RaceSocketDelegate {
                 setStatus("Saved race room expired. Looking for open rooms...");
                 loadRooms();
             } else {
-                setStatus(fmt::format("Server error ({})", response->code()));
+                setStatus(fmt::format("Server error ({})", response.code()));
             }
             return;
         }
