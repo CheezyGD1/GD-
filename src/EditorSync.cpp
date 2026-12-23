@@ -8,6 +8,7 @@
 #include <chrono>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 
 using namespace geode::prelude;
 
@@ -34,6 +35,41 @@ std::string jsonEscape(std::string const& value) {
         }
     }
     return out;
+}
+
+std::vector<std::string> splitObjects(std::string const& snapshot) {
+    std::vector<std::string> objects;
+    size_t start=0;
+    while(start<snapshot.size()){
+        auto end=snapshot.find(';',start);
+        if(end==std::string::npos)end=snapshot.size();
+        if(end>start)objects.push_back(snapshot.substr(start,end-start));
+        start=end+1;
+    }
+    return objects;
+}
+
+std::string mergeSnapshots(std::string const& base,std::string const& local,std::string const& remote) {
+    auto baseObjects=splitObjects(base);
+    auto localObjects=splitObjects(local);
+    auto remoteObjects=splitObjects(remote);
+    std::unordered_set<std::string> baseSet(baseObjects.begin(),baseObjects.end());
+    std::unordered_set<std::string> localSet(localObjects.begin(),localObjects.end());
+    std::unordered_set<std::string> remoteSet(remoteObjects.begin(),remoteObjects.end());
+    std::unordered_set<std::string> added;
+    std::string merged;
+    auto append=[&](std::string const& object){
+        if(added.insert(object).second){merged+=object;merged+=';';}
+    };
+    // Existing objects survive only if neither collaborator deleted them.
+    for(auto const& object:remoteObjects){
+        if(!baseSet.contains(object)||localSet.contains(object))append(object);
+    }
+    // Preserve additions made locally while the remote snapshot was in flight.
+    for(auto const& object:localObjects){
+        if(!baseSet.contains(object))append(object);
+    }
+    return merged;
 }
 
 class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Delegate {
@@ -179,6 +215,25 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
         }
     }
 
+    void handleRemoteSnapshot(std::string const& snapshot,int revision) {
+        if(snapshot==m_pendingSnapshot||snapshot==m_lastSnapshot){
+            m_revision=std::max(m_revision,revision);
+            return;
+        }
+        auto current=capture();
+        if(m_ready&&current&&*current!=m_lastSnapshot&&*current!=m_pendingSnapshot){
+            auto merged=mergeSnapshots(m_lastSnapshot,*current,snapshot);
+            m_revision=std::max(m_revision,revision);
+            applySnapshot(merged,revision);
+            m_lastSnapshot=snapshot;
+            if(merged!=snapshot)postSnapshot(merged);
+            else m_lastSnapshot=merged;
+            log::info("GD+ merged simultaneous editor changes at revision {}.",revision);
+            return;
+        }
+        applySnapshot(snapshot,revision);
+    }
+
     void tick(float) {
         auto now=std::chrono::steady_clock::now();
         if((!m_socket||m_socket->getReadyState()==cocos2d::extension::WebSocket::State::CLOSED)
@@ -210,7 +265,7 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
                 auto revision = snapshot["revision"].asInt();
                 auto operation = snapshot["operation"];
                 auto objects = operation["objects"].asString();
-                if (objects) applySnapshot(objects.unwrap(), revision ? revision.unwrap() : 0);
+                if (objects) handleRemoteSnapshot(objects.unwrap(), revision ? revision.unwrap() : 0);
             } else {
                 auto current = capture();
                 if (current) m_lastSnapshot = *current;
@@ -310,7 +365,7 @@ public:
         auto objects = operation["objects"].asString();
         if (!revision || !type || type.unwrap() != "snapshot" || !objects) return;
         if (revision.unwrap() <= m_revision && objects.unwrap() == m_lastSnapshot) return;
-        applySnapshot(objects.unwrap(), revision.unwrap());
+        handleRemoteSnapshot(objects.unwrap(), revision.unwrap());
     }
 
     void onClose(cocos2d::extension::WebSocket*) override {
