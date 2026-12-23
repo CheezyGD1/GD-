@@ -158,6 +158,7 @@ class RacePopup : public Popup {
         if (m_request == RequestKind::SetLevel || m_request == RequestKind::StartRace || m_request == RequestKind::RoomStatus || m_request == RequestKind::PollRoom) {
             auto raceStatus = data["race"]["status"].asString();
             auto levelName = data["race"]["levelName"].asString();
+            auto winnerId = data["race"]["winnerId"].asString();
             auto playersNow = data["race"]["players"].asArray();
             size_t playerCount = playersNow ? playersNow.unwrap().size() : 0;
             std::string racerLines;
@@ -165,7 +166,17 @@ class RacePopup : public Popup {
                 for (auto const& player : playersNow.unwrap()) {
                     auto name = player["name"].asString();
                     auto progress = player["progress"].asInt();
-                    racerLines += fmt::format("\\n{}: {}%", name ? name.unwrap() : "Player", progress ? progress.unwrap() : 0);
+                    auto attempts = player["attempts"].asInt();
+                    auto place = player["place"].asInt();
+                    auto finished = player["finished"].asBool();
+                    auto racerName = name ? name.unwrap() : "Player";
+                    if (finished && place && place.unwrap() > 0) {
+                        racerLines += fmt::format("\\n#{} {} — FINISHED ({} attempts)",
+                            place.unwrap(), racerName, attempts ? attempts.unwrap() : 0);
+                    } else {
+                        racerLines += fmt::format("\\n{}: {}% ({} attempts)",
+                            racerName, progress ? progress.unwrap() : 0, attempts ? attempts.unwrap() : 0);
+                    }
                 }
             }
             if (m_roomInfo) {
@@ -179,6 +190,11 @@ class RacePopup : public Popup {
                 setStatus("Level saved. Get at least 2 racers, then start.");
             }
             else if (m_request == RequestKind::StartRace) setStatus("Race started! Play the selected level in Geometry Dash.");
+            else if (raceStatus && raceStatus.unwrap() == "finished") {
+                setStatus(winnerId && !winnerId.unwrap().empty()
+                    ? fmt::format("Race complete! Winner ID: {}", winnerId.unwrap())
+                    : "Race complete! Final standings are shown above.");
+            }
             else if (m_request == RequestKind::RoomStatus) setStatus("Room refreshed.");
             return;
         }
