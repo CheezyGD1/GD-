@@ -31,6 +31,7 @@ class SocialPopup : public Popup {
     std::string m_firstInvite;
     std::string m_firstUnread;
     std::string m_firstParty;
+    std::string m_summary;
     SocialRequest m_request = SocialRequest::None;
     bool m_pending = false;
 
@@ -123,7 +124,8 @@ class SocialPopup : public Popup {
             case SocialRequest::Parties: {
                 auto parties = data["parties"].asArray();
                 m_firstParty.clear();
-                std::string text = "YOUR PARTIES\n";
+                m_summary = "YOUR PARTIES\n";
+                std::string& text = m_summary;
                 if (parties) for (auto const& p : parties.unwrap()) {
                     auto id=p["id"].asString(); auto name=p["name"].asString();
                     auto role=p["role"].asString(); auto count=p["member_count"].asInt();
@@ -140,7 +142,8 @@ class SocialPopup : public Popup {
             case SocialRequest::Invites: {
                 auto invites=data["invites"].asArray();
                 m_firstInvite.clear();
-                std::string text = "PENDING INVITES\n";
+                m_summary += "\nPENDING INVITES\n";
+                std::string& text = m_summary;
                 if (invites) for (auto const& invite : invites.unwrap()) {
                     auto id=invite["id"].asString(); auto name=invite["name"].asString();
                     auto sender=invite["sender_name"].asString();
@@ -156,7 +159,8 @@ class SocialPopup : public Popup {
             case SocialRequest::Notifications: {
                 auto notes=data["notifications"].asArray();
                 m_firstUnread.clear();
-                std::string text = "YOUR PARTIES / INVITES\n";
+                m_summary += "\nNOTIFICATIONS\n";
+                std::string& text = m_summary;
                 if (notes) for (auto const& note : notes.unwrap()) {
                     auto id=note["id"].asString(); auto title=note["title"].asString();
                     auto body=note["body"].asString(); auto read=note["read_at"].isNull();
