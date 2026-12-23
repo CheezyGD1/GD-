@@ -1,12 +1,14 @@
 #include <Geode/Geode.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/utils/file.hpp>
+#include <Geode/utils/async.hpp>
 #include <string>
 
 using namespace geode::prelude;
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class WatchRequest { None, Session, Feed, CreatePost, Like, Save, Comment, Follow, Report, Search, Trending, Following };
+enum class WatchRequest { None, Session, Feed, CreatePost, Like, Save, Comment, Follow, Report, Search, Trending, Following, UploadUrl, UploadBinary, CreateUploadedPost };
 
 std::string escapeJson(std::string const& value) {
     std::string out;
@@ -30,6 +32,11 @@ class WatchPopup : public Popup {
     std::string m_firstCreator;
     WatchRequest m_request = WatchRequest::None;
     bool m_pending = false;
+    std::string m_uploadTitle;
+    std::string m_uploadUrl;
+    std::string m_uploadObjectKey;
+    std::string m_uploadContentType;
+    ByteVector m_uploadBytes;
 
     void status(std::string const& value) {
         if (m_status) m_status->setString(value.c_str());
@@ -70,6 +77,37 @@ class WatchPopup : public Popup {
     void onTrending(CCObject*) { send("GET","/v1/watch/feed?sort=trending",WatchRequest::Trending); }
     void onFollowing(CCObject*) { send("GET","/v1/watch/feed?sort=following",WatchRequest::Following); }
 
+    void onPickVideo(CCObject*) {
+        if (m_pending) { status("Wait for the current request to finish."); return; }
+        file::FilePickOptions options;
+        options.filters.push_back({"Supported videos", {"mp4", "webm", "mov"}});
+        status("Choose an MP4, WebM, or MOV video (max 100 MB).");
+        async::spawn(file::pick(file::PickMode::OpenFile, std::move(options)),
+            [this](Result<std::optional<asp::fs::Path>> result) {
+                if (!result) { status("Could not open the video picker."); return; }
+                auto selected = result.unwrap();
+                if (!selected) { status("Video selection cancelled."); return; }
+                auto path = selected.value();
+                auto name = path.string();
+                auto ext = name.substr(name.find_last_of('.') == std::string::npos ? name.size() : name.find_last_of('.') + 1);
+                for (auto& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                m_uploadContentType = ext == "mp4" ? "video/mp4" : ext == "webm" ? "video/webm" : ext == "mov" ? "video/quicktime" : "";
+                if (m_uploadContentType.empty()) { status("Choose an MP4, WebM, or MOV video."); return; }
+                auto title = m_title ? std::string(m_title->getString()) : "";
+                if (title.size() < 2) { status("Enter a video title before choosing a file."); return; }
+                auto bytes = file::readBinary(path);
+                if (!bytes) { status("Could not read the selected video."); return; }
+                m_uploadBytes = std::move(bytes).unwrap();
+                if (m_uploadBytes.empty() || m_uploadBytes.size() > 100 * 1024 * 1024) {
+                    m_uploadBytes.clear();
+                    status("Video must be between 1 byte and 100 MB.");
+                    return;
+                }
+                m_uploadTitle = title;
+                auto body = fmt::format(R"({{"contentType":"{}","size":{}}})", m_uploadContentType, m_uploadBytes.size());
+                send("POST", "/v1/watch/upload-url", WatchRequest::UploadUrl, body);
+            });
+    }
     void onPost(CCObject*) {
         auto title = m_title ? std::string(m_title->getString()) : "";
         auto url = m_url ? std::string(m_url->getString()) : "";
@@ -154,6 +192,31 @@ class WatchPopup : public Popup {
                 status(fmt::format("{} video(s) loaded. Like/Save/Comment uses the first post.", posts ? posts.unwrap().size() : 0));
                 return;
             }
+            case WatchRequest::UploadUrl: {
+                auto uploadUrl = data["uploadUrl"].asString();
+                auto objectKey = data["objectKey"].asString();
+                if (!uploadUrl || !objectKey) { status("Storage did not return an upload destination."); return; }
+                m_uploadUrl = uploadUrl.unwrap();
+                m_uploadObjectKey = objectKey.unwrap();
+                m_pending = true;
+                m_request = WatchRequest::UploadBinary;
+                web::WebRequest upload;
+                upload.header("Content-Type", m_uploadContentType);
+                upload.body(std::move(m_uploadBytes));
+                m_listener.setFilter(upload.put(m_uploadUrl));
+                status("Uploading video...");
+                return;
+            }
+            case WatchRequest::UploadBinary: {
+                auto body = fmt::format(R"({{"title":"{}","objectKey":"{}","mediaType":"video"}})",
+                    escapeJson(m_uploadTitle), escapeJson(m_uploadObjectKey));
+                send("POST", "/v1/watch/posts", WatchRequest::CreateUploadedPost, body);
+                return;
+            }
+            case WatchRequest::CreateUploadedPost:
+                status("Video uploaded and posted to GD+ Watch.");
+                m_uploadUrl.clear(); m_uploadObjectKey.clear(); m_uploadTitle.clear(); m_uploadBytes.clear();
+                loadFeed(); return;
             case WatchRequest::CreatePost: status("Video link posted."); loadFeed(); return;
             case WatchRequest::Like: status("Liked the top video."); loadFeed(); return;
             case WatchRequest::Save: status("Saved the top video."); loadFeed(); return;
@@ -190,6 +253,7 @@ class WatchPopup : public Popup {
         };
         add("Refresh", menu_selector(WatchPopup::onRefresh), -140.f, 20.f);
         add("Post URL", menu_selector(WatchPopup::onPost), -45.f, 20.f);
+        add("Upload File", menu_selector(WatchPopup::onPickVideo), -45.f, -12.f);
         add("Like Top", menu_selector(WatchPopup::onLike), 55.f, 20.f);
         add("Save Top", menu_selector(WatchPopup::onSave), 145.f, 20.f);
         add("Comment", menu_selector(WatchPopup::onComment), 0.f, -12.f);
