@@ -6,7 +6,7 @@ using namespace geode::prelude;
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class FriendsRequest { None, Session, Me, List, Search, Add, Accept, Decline };
+enum class FriendsRequest { None, Session, Me, List, Search, Add, Remove, Accept, Decline };
 
 class FriendsPopup : public Popup {
     EventListener<web::WebTask> m_listener;
@@ -67,6 +67,13 @@ class FriendsPopup : public Popup {
             else { status("Use letters, numbers, spaces, - or _ for name search."); return; }
         }
         send("GET", "/v1/players/search?q=" + encoded, FriendsRequest::Search);
+    }
+
+    void onRemove(CCObject*) {
+        if (!m_friendId) return;
+        std::string id = m_friendId->getString();
+        if (id.size() != 36) { status("Enter the friend's GD+ ID to remove them."); return; }
+        send("DELETE", "/v1/friends/" + id, FriendsRequest::Remove);
     }
 
     void onAccept(CCObject*) {
@@ -150,6 +157,7 @@ class FriendsPopup : public Popup {
             return;
         }
         if (m_request == FriendsRequest::Add) status("Friend request sent. Refresh to see updates.");
+        else if (m_request == FriendsRequest::Remove) { status("Friend removed."); load(); }
         else if (m_request == FriendsRequest::Accept) { status("Friend request accepted."); load(); }
         else if (m_request == FriendsRequest::Decline) { status("Friend request declined."); load(); }
     }
@@ -185,10 +193,14 @@ class FriendsPopup : public Popup {
         auto decline = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Decline", "goldFont.fnt", "GJ_button_06.png", .58f),
             this, menu_selector(FriendsPopup::onDecline));
+        auto remove = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Remove", "goldFont.fnt", "GJ_button_06.png", .58f),
+            this, menu_selector(FriendsPopup::onRemove));
         m_buttonMenu->addChildAtPosition(add, Anchor::Bottom, {-86.f, 20.f});
         m_buttonMenu->addChildAtPosition(refresh, Anchor::Bottom, {86.f, 20.f});
         m_buttonMenu->addChildAtPosition(accept, Anchor::Bottom, {-62.f, -15.f});
         m_buttonMenu->addChildAtPosition(decline, Anchor::Bottom, {62.f, -15.f});
+        m_buttonMenu->addChildAtPosition(remove, Anchor::Bottom, {0.f, -48.f});
 
         m_listener.bind(this, &FriendsPopup::onTask);
         load();
