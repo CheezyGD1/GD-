@@ -93,3 +93,114 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS notifications_inbox_idx ON notifications(player_id,created_at DESC);
+
+
+-- Race invitations
+CREATE TABLE IF NOT EXISTS race_invites (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  race_id UUID NOT NULL REFERENCES races(id) ON DELETE CASCADE,
+  sender_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  receiver_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','declined','cancelled')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK(sender_id <> receiver_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS race_invites_pending_idx ON race_invites(race_id,receiver_id) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS race_invites_inbox_idx ON race_invites(receiver_id,status,created_at DESC);
+
+-- Creator / Watch metadata. Media bytes are stored by an external HTTPS media provider.
+CREATE TABLE IF NOT EXISTS creator_posts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  title VARCHAR(100) NOT NULL,
+  description VARCHAR(1000) NOT NULL DEFAULT '',
+  media_url TEXT NOT NULL,
+  media_type TEXT NOT NULL DEFAULT 'video' CHECK(media_type IN ('video','clip')),
+  visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','unlisted')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  removed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS creator_posts_feed_idx ON creator_posts(created_at DESC) WHERE removed_at IS NULL;
+CREATE TABLE IF NOT EXISTS creator_post_likes (
+  post_id UUID NOT NULL REFERENCES creator_posts(id) ON DELETE CASCADE,
+  player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY(post_id,player_id)
+);
+CREATE TABLE IF NOT EXISTS creator_comments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  post_id UUID NOT NULL REFERENCES creator_posts(id) ON DELETE CASCADE,
+  player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  body VARCHAR(500) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS creator_comments_post_idx ON creator_comments(post_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS creator_follows (
+  follower_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  creator_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY(follower_id,creator_id),
+  CHECK(follower_id <> creator_id)
+);
+CREATE TABLE IF NOT EXISTS creator_saves (
+  player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  post_id UUID NOT NULL REFERENCES creator_posts(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY(player_id,post_id)
+);
+CREATE TABLE IF NOT EXISTS creator_reports (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  reporter_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  post_id UUID NOT NULL REFERENCES creator_posts(id) ON DELETE CASCADE,
+  reason VARCHAR(300) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE(reporter_id,post_id)
+);
+
+-- Ordered editor collaboration operations with optimistic revision checks.
+CREATE TABLE IF NOT EXISTS editor_sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  name VARCHAR(100) NOT NULL DEFAULT 'Untitled collaboration',
+  level_id BIGINT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','closed')),
+  revision BIGINT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS editor_session_members (
+  session_id UUID NOT NULL REFERENCES editor_sessions(id) ON DELETE CASCADE,
+  player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'viewer' CHECK(role IN ('owner','editor','viewer')),
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY(session_id,player_id)
+);
+CREATE TABLE IF NOT EXISTS editor_operations (
+  id BIGSERIAL PRIMARY KEY,
+  session_id UUID NOT NULL REFERENCES editor_sessions(id) ON DELETE CASCADE,
+  revision BIGINT NOT NULL,
+  player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  operation JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE(session_id,revision)
+);
+CREATE INDEX IF NOT EXISTS editor_operations_timeline_idx ON editor_operations(session_id,revision);
+
+-- Live directory metadata. A media transport/provider is still required for actual broadcasting.
+CREATE TABLE IF NOT EXISTS live_sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  host_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  party_id UUID REFERENCES parties(id) ON DELETE SET NULL,
+  title VARCHAR(100) NOT NULL,
+  status TEXT NOT NULL DEFAULT 'live' CHECK(status IN ('live','ended')),
+  playback_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ended_at TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS live_viewers (
+  session_id UUID NOT NULL REFERENCES live_sessions(id) ON DELETE CASCADE,
+  player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY(session_id,player_id)
+);
