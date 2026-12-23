@@ -55,7 +55,7 @@ class LivePopup : public Popup {
         web::WebRequest request;
         request.header("Content-Type", "application/json");
         request.bodyString(R"({"displayName":"GD+ Player"})");
-        m_listener.setFilter(request.post(std::string(API) + "/v1/session"));
+        m_listener.setFilter(request.send("POST", std::string(API) + "/v1/session"));
     }
     void refresh() { send("GET", "/v1/live/sessions", LiveRequest::List); }
     void onRefresh(CCObject*) { refresh(); }
