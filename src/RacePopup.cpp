@@ -220,18 +220,18 @@ class RacePopup : public Popup {
             auto races=stats["races"].asInt(); auto wins=stats["wins"].asInt();
             auto finishes=stats["finishes"].asInt(); auto avg=stats["avgAttempts"].asDouble();
             auto best=stats["bestProgress"].asInt();
-            std::string summary=fmt::format("RACE RECORD\\n{} races • {} wins • {} finishes\\nAvg attempts: {} • Best: {}%\\n",
+            std::string summary=fmt::format("RACE RECORD\n{} races • {} wins • {} finishes\nAvg attempts: {} • Best: {}%\n",
                 races ? races.unwrap() : 0,wins ? wins.unwrap() : 0,finishes ? finishes.unwrap() : 0,
                 avg ? avg.unwrap() : 0.0,best ? best.unwrap() : 0);
             auto history=data["history"].asArray();
             if(history) for(auto const& item:history.unwrap()) {
                 auto level=item["level_name"].asString(); auto place=item["finish_place"].asInt();
                 auto attempts=item["attempts"].asInt(); auto winner=item["winner_name"].asString();
-                summary+=fmt::format("\\n{} — #{} • {} attempts • winner {}",
+                summary+=fmt::format("\n{} — #{} • {} attempts • winner {}",
                     level ? level.unwrap() : "Level",place ? place.unwrap() : 0,
                     attempts ? attempts.unwrap() : 0,winner ? winner.unwrap() : "Unknown");
             }
-            if(!history || history.unwrap().empty()) summary+="\\nNo completed races yet.";
+            if(!history || history.unwrap().empty()) summary+="\nNo completed races yet.";
             if(m_roomInfo)m_roomInfo->setString(summary.c_str());
             setStatus("Race history loaded.");
             return;
