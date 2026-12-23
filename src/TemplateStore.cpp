@@ -1,6 +1,7 @@
 #include "TemplateStore.hpp"
 
 #include <Geode/binding/GameObject.hpp>
+#include <Geode/utils/file.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
 #include <fmt/format.h>
 #include <algorithm>
@@ -232,6 +233,58 @@ bool erase(size_t index, std::string& message) {
     }
     Mod::get()->setSavedValue<std::string>(kSaveKey, raw);
     message = "Deleted " + removed + ".";
+    return true;
+}
+
+
+bool importFile(asp::fs::Path const& path, std::string& message) {
+    auto contents = file::readString(path);
+    if (!contents) {
+        message = "Could not read that template file.";
+        return false;
+    }
+    if (contents.unwrap().size() > 1700000) {
+        message = "That template file is too large.";
+        return false;
+    }
+
+    std::stringstream stream(contents.unwrap());
+    std::string magic, name, center, objects;
+    std::getline(stream, magic);
+    std::getline(stream, name);
+    std::getline(stream, center);
+    std::getline(stream, objects);
+    if (magic != "GDPLUS_TEMPLATE_V1" || objects.empty()) {
+        message = "Invalid GD+ template file. Choose a .gdpt file exported by GD+.";
+        return false;
+    }
+    auto coordinates = split(center, ',');
+    if (coordinates.size() != 2) {
+        message = "The template has invalid placement coordinates.";
+        return false;
+    }
+    auto items = load();
+    if (items.size() >= 120) {
+        message = "Your template library is full (120 templates).";
+        return false;
+    }
+    Item item;
+    item.name = safeName(name);
+    if (item.name.size() > 32) item.name.resize(32);
+    item.centerX = number(coordinates[0]);
+    item.centerY = number(coordinates[1]);
+    item.objects = std::move(objects);
+    // Imported files are portable; local thumbnail paths from another device
+    // are deliberately not trusted or reused.
+    items.push_back(std::move(item));
+
+    std::string raw;
+    for (auto const& entry : items) {
+        if (!raw.empty()) raw += "\\n";
+        raw += encode(entry);
+    }
+    Mod::get()->setSavedValue<std::string>(kSaveKey, raw);
+    message = fmt::format("Imported {}.", items.back().name);
     return true;
 }
 
