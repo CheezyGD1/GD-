@@ -12,6 +12,16 @@ void showGDPlusCollabPopup();
 
 using namespace geode::prelude;
 
+#if defined(GDPLUS_IOS_NO_COLLAB)
+void showGDPlusCollabPopup() {
+    FLAlertLayer::create(
+        "Collaboration unavailable",
+        "Live editor collaboration is not included in this iOS build yet.",
+        "OK"
+    )->show();
+}
+#endif
+
 class GDPlusHubPopup : public Popup {
     bool init() override {
         if (!Popup::init(450.f, 270.f)) return false;

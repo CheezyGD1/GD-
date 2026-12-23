@@ -25,4 +25,11 @@ if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
 endif()
 
 add_library(${PROJECT_NAME} SHARED ${SOURCES})
+
+# main.cpp still exposes the Collab entry point in the hub. Provide a clear
+# iOS fallback because the WebSocket-based implementation is excluded above.
+if (CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE GDPLUS_IOS_NO_COLLAB=1)
+endif()
+
 setup_geode_mod(${PROJECT_NAME})
