@@ -94,19 +94,19 @@ class WatchPopup : public Popup {
                 auto ext = name.substr(name.find_last_of('.') == std::string::npos ? name.size() : name.find_last_of('.') + 1);
                 for (auto& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
                 self->m_uploadContentType = ext == "mp4" ? "video/mp4" : ext == "webm" ? "video/webm" : ext == "mov" ? "video/quicktime" : "";
-                if (m_uploadContentType.empty()) { self->status("Choose an MP4, WebM, or MOV video."); return; }
-                auto title = self->m_title ? std::string(m_title->getString()) : "";
+                if (self->m_uploadContentType.empty()) { self->status("Choose an MP4, WebM, or MOV video."); return; }
+                auto title = self->m_title ? std::string(self->m_title->getString()) : "";
                 if (title.size() < 2) { self->status("Enter a video title before choosing a file."); return; }
                 auto bytes = file::readBinary(path);
                 if (!bytes) { self->status("Could not read the selected video."); return; }
                 self->m_uploadBytes = std::move(bytes).unwrap();
-                if (m_uploadBytes.empty() || m_uploadBytes.size() > 100 * 1024 * 1024) {
+                if (self->m_uploadBytes.empty() || self->m_uploadBytes.size() > 100 * 1024 * 1024) {
                     m_uploadBytes.clear();
                     self->status("Video must be between 1 byte and 100 MB.");
                     return;
                 }
                 self->m_uploadTitle = title;
-                auto body = fmt::format(R"({{"contentType":"{}","size":{}}})", m_uploadContentType, m_uploadBytes.size());
+                auto body = fmt::format(R"({{"contentType":"{}","size":{}}})", self->m_uploadContentType, self->m_uploadBytes.size());
                 self->send("POST", "/v1/watch/upload-url", WatchRequest::UploadUrl, body);
             });
     }
