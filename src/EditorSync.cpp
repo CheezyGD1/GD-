@@ -4,6 +4,8 @@
 #include <Geode/modify/EditorUI.hpp>
 #include <Geode/utils/web.hpp>
 #include <Geode/cocos/extensions/network/WebSocket.h>
+#include <algorithm>
+#include <optional>
 
 using namespace geode::prelude;
 
@@ -42,15 +44,15 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
     bool m_ready = false;
     enum class Request { None, Snapshot, Post } m_request = Request::None;
 
-    std::string capture() const {
-        if (!m_ui || !m_ui->m_editorLayer) return {};
+    std::optional<std::string> capture() const {
+        if (!m_ui || !m_ui->m_editorLayer) return std::nullopt;
         auto layer = m_ui->m_editorLayer;
         std::string result;
         for (auto object : layer->m_objectVector) {
             if (!object) continue;
             result += object->getSaveString(layer);
             result += ';';
-            if (result.size() > 1700000) return {};
+            if (result.size() > 1700000) return std::nullopt;
         }
         return result;
     }
@@ -66,7 +68,7 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
     }
 
     void postSnapshot(std::string const& snapshot) {
-        if (m_pending || !m_ready || snapshot.empty()) return;
+        if (m_pending || !m_ready) return;
         m_pending = true;
         m_request = Request::Post;
         m_pendingSnapshot = snapshot;
@@ -84,8 +86,8 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
     }
 
     void applySnapshot(std::string const& snapshot, int revision) {
-        if (!m_ui || !m_ui->m_editorLayer || snapshot.empty()) return;
-        if (snapshot == m_lastSnapshot) {
+        if (!m_ui || !m_ui->m_editorLayer) return;
+        if (snapshot == m_pendingSnapshot || snapshot == m_lastSnapshot) {
             m_revision = std::max(m_revision, revision);
             return;
         }
@@ -93,21 +95,19 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
         // Applying a peer snapshot is a single replacement transaction. No-undo
         // prevents remote changes from polluting the local editor undo stack.
         layer->removeAllObjects();
-        auto created = layer->createObjectsFromString(snapshot, true, true);
+        auto created = snapshot.empty() ? nullptr : layer->createObjectsFromString(snapshot, true, true);
         if (!created && !snapshot.empty()) {
             log::warn("GD+ editor sync could not apply a received object snapshot.");
             return;
         }
         m_lastSnapshot = snapshot;
         m_revision = std::max(m_revision, revision);
-        m_pendingSnapshot.clear();
-        m_pending = false;
     }
 
     void tick(float) {
         if (!m_ready || m_pending) return;
         auto current = capture();
-        if (!current.empty() && current != m_lastSnapshot) postSnapshot(current);
+        if (current && *current != m_lastSnapshot) postSnapshot(*current);
     }
 
     void onTask(web::WebTask::Event* event) {
@@ -131,7 +131,8 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
                 auto objects = operation["objects"].asString();
                 if (objects) applySnapshot(objects.unwrap(), revision ? revision.unwrap() : 0);
             } else {
-                m_lastSnapshot = capture();
+                auto current = capture();
+                if (current) m_lastSnapshot = *current;
             }
             m_ready = true;
             m_request = Request::None;
@@ -155,7 +156,7 @@ public:
         if (m_token.empty() || m_session.empty()) return true;
 
         m_listener.bind(this, &EditorSyncNode::onTask);
-        m_lastSnapshot = capture();
+        if (auto current = capture()) m_lastSnapshot = *current;
         auto url = std::string("wss://gdplus-race-api.onrender.com/?editorSessionId=")
             + m_session + "&token=" + m_token;
         m_socket = new cocos2d::extension::WebSocket();
