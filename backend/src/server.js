@@ -106,7 +106,7 @@ app.get("/v1/players/search",auth,asyncRoute(async(req,res)=>{
   res.json({players:result.rows.map(p=>({id:p.id,name:p.display_name,online:Date.now()-new Date(p.last_seen_at).getTime()<90000}))});
 }));
 app.get("/v1/friends",auth,asyncRoute(async(req,res)=>{
-  const result=await pool.query(`SELECT p.id,p.display_name,p.last_seen_at
+  const result=await pool.query(`SELECT p.id,p.display_name,p.last_seen_at,p.status_message,p.activity
     FROM friendships f JOIN players p ON p.id=CASE WHEN f.player_a=$1 THEN f.player_b ELSE f.player_a END
     WHERE f.player_a=$1 OR f.player_b=$1 ORDER BY (p.last_seen_at > now() - interval '90 seconds') DESC, p.display_name`,[req.player.sub]);
   const incoming=await pool.query(`SELECT fr.id,p.id AS player_id,p.display_name
