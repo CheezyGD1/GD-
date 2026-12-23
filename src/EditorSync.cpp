@@ -341,9 +341,10 @@ class $modify(GDPlusEditorSyncUI, EditorUI) {
             node->sendSelection(touch->getLocation(),this->getSelectedObjects());
         }
     }
-    void ccTouchBegan(CCTouch* touch, CCEvent* event) override {
-        EditorUI::ccTouchBegan(touch,event);
+    bool ccTouchBegan(CCTouch* touch, CCEvent* event) override {
+        auto handled=EditorUI::ccTouchBegan(touch,event);
         if(auto sync=this->getChildByID("gdplus-editor-sync"_spr))
             static_cast<EditorSyncNode*>(sync)->sendCursor(touch->getLocation());
+        return handled;
     }
 };
