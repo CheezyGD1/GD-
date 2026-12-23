@@ -20,7 +20,7 @@ struct FeatureInfo {
 
 inline constexpr std::array<FeatureInfo, 9> FEATURES{{
     {"GD+ Hub", FeatureStatus::InProgress, "Native hub now opens Friends, Social, Race, Watch, and Editor Collab."},
-    {"Friends", FeatureStatus::InProgress, "Native friend list, online presence, friend requests, and shareable GD+ IDs; search and profiles remain unfinished."},
+    {"Friends", FeatureStatus::InProgress, "Native friend list, online presence, friend requests, shareable GD+ IDs, profile viewing, status messages, and public/friends/private profile visibility; join-friend game navigation remains."},
     {"Parties", FeatureStatus::InProgress, "Native party screen supports creation, invite acceptance/decline, friend invites, leaving, stored text chat, a member roster, and owner controls to promote, demote, or remove members."},
     {"Party Voice", FeatureStatus::Planned, "Optional mobile voice with mute and permission controls."},
     {"Race", FeatureStatus::InProgress, "Online rooms, friend invitations, quick match, lobby level selection, progress updates, finish order, race HUD, and personal history/stats; automatic synchronized level launch and invite inbox UI remain unfinished."},
