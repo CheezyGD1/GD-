@@ -33,7 +33,7 @@ async function playerFrom(req) {
 }
 async function raceSnapshot(raceId) {
   const result = await pool.query(`
-    SELECT r.id, r.status, r.host_id, r.level_id, r.level_name, r.max_players,
+    SELECT r.id, r.status, r.host_id, r.winner_id, r.level_id, r.level_name, r.max_players,
       rp.player_id, p.display_name, rp.progress, rp.best_progress, rp.attempts,
       rp.finish_place, rp.finished_at
     FROM races r JOIN race_players rp ON rp.race_id=r.id
@@ -41,7 +41,7 @@ async function raceSnapshot(raceId) {
     ORDER BY rp.joined_at ASC`, [raceId]);
   if (!result.rowCount) return null;
   const first = result.rows[0];
-  return { id:first.id, status:first.status, hostId:first.host_id, levelId:first.level_id,
+  return { id:first.id, status:first.status, hostId:first.host_id, winnerId:first.winner_id, levelId:first.level_id,
     levelName:first.level_name, maxPlayers:first.max_players,
     players:result.rows.map(x=>({id:x.player_id,name:x.display_name,progress:x.progress,
       bestProgress:x.best_progress,attempts:x.attempts,place:x.finish_place,finished:!!x.finished_at})) };
