@@ -62,6 +62,10 @@ function broadcastParty(partyId, event, data) {
   const message = JSON.stringify({ event, data });
   for (const client of wss.clients) if (client.readyState === 1 && client.partyId === partyId) client.send(message);
 }
+function broadcastEditor(sessionId, event, data) {
+  const message = JSON.stringify({ event, data });
+  for (const client of wss.clients) if (client.readyState === 1 && client.editorSessionId === sessionId) client.send(message);
+}
 
 app.get("/healthz", (_req,res)=>res.json({ok:true,service:"gdplus-race",version:"0.1.0"}));
 app.post("/v1/session", asyncRoute(async(req,res)=>{
@@ -630,6 +634,8 @@ app.post("/v1/editor/sessions/:id/operations",auth,asyncRoute(async(req,res)=>{
     await client.query("INSERT INTO editor_operations(session_id,revision,player_id,operation) VALUES($1,$2,$3,$4)",[req.params.id,revision,req.player.sub,JSON.stringify(operation)]);
     await client.query("UPDATE editor_sessions SET revision=$2,updated_at=now() WHERE id=$1",[req.params.id,revision]);
     await client.query("COMMIT");
+    const published = {revision, playerId:req.player.sub, operation};
+    broadcastEditor(req.params.id, "editor.operation", published);
     res.status(201).json({revision});
   } catch(e){await client.query("ROLLBACK");throw e;} finally{client.release();}
 }));
@@ -671,26 +677,35 @@ server.on("upgrade",(request,socket,head)=>{
   const token=url.searchParams.get("token");
   const raceId=url.searchParams.get("raceId");
   const partyId=url.searchParams.get("partyId");
+  const editorSessionId=url.searchParams.get("editorSessionId");
   try{
     const player=jwt.verify(token,JWT_SECRET,{issuer:"gdplus"});
-    if((raceId&&partyId)||(!raceId&&!partyId))throw new Error("Choose one channel.");
-    request.player=player;request.raceId=raceId;request.partyId=partyId;
+    const channels=[raceId,partyId,editorSessionId].filter(Boolean);
+    if(channels.length!==1)throw new Error("Choose one channel.");
+    request.player=player;request.raceId=raceId;request.partyId=partyId;request.editorSessionId=editorSessionId;
     wss.handleUpgrade(request,socket,head,ws=>wss.emit("connection",ws,request));
   }catch{socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");socket.destroy();}
 });
 wss.on("connection",async(ws,request)=>{
-  const {player,raceId,partyId}=request;
+  const {player,raceId,partyId,editorSessionId}=request;
   try {
     if(raceId){
       const member=await pool.query("SELECT 1 FROM race_players WHERE race_id=$1 AND player_id=$2",[raceId,player.sub]);
       if(!member.rowCount){ws.close(1008,"Join the race first");return;}
       ws.raceId=raceId;
       ws.send(JSON.stringify({event:"race.snapshot",data:await raceSnapshot(raceId)}));
-    } else {
+    } else if (partyId) {
       const member=await requirePartyMember(partyId,player.sub);
       if(!member){ws.close(1008,"Join the party first");return;}
       ws.partyId=partyId;
       ws.send(JSON.stringify({event:"party.ready",data:{partyId}}));
+    } else {
+      const member=await pool.query("SELECT role FROM editor_session_members WHERE session_id=$1 AND player_id=$2",[editorSessionId,player.sub]);
+      if(!member.rowCount){ws.close(1008,"Join the collaboration first");return;}
+      ws.editorSessionId=editorSessionId;
+      const session=await pool.query("SELECT revision FROM editor_sessions WHERE id=$1 AND status='open'",[editorSessionId]);
+      if(!session.rowCount){ws.close(1008,"Collaboration is closed");return;}
+      ws.send(JSON.stringify({event:"editor.ready",data:{sessionId:editorSessionId,revision:Number(session.rows[0].revision)}}));
     }
     ws.on("message",raw=>{try{const msg=JSON.parse(raw.toString());if(msg.event==="ping")ws.send(JSON.stringify({event:"pong",data:{at:Date.now()}}));}catch{}});
   } catch { ws.close(1011,"Unable to authorize channel"); }
