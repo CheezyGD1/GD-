@@ -120,7 +120,7 @@ std::vector<Item> load() {
     return items;
 }
 
-bool saveSelection(EditorUI* ui, std::string& message) {
+bool saveSelection(EditorUI* ui, std::string& message, std::string const& name) {
     if (!ui) { message = "Editor is not ready."; return false; }
     auto selected = ui->getSelectedObjects();
     if (!selected || selected->count() == 0) {
@@ -141,7 +141,7 @@ bool saveSelection(EditorUI* ui, std::string& message) {
     Item item;
     item.centerX = (minX + maxX) * 0.5f;
     item.centerY = (minY + maxY) * 0.5f;
-    item.name = "Template " + std::to_string(load().size() + 1);
+    item.name = safeName(name.empty() ? "Template " + std::to_string(load().size() + 1) : name);\n    if (item.name.size() > 32) item.name.resize(32);
     for (auto obj : objects) item.objects += serializeObject(obj, ui->m_editorLayer, item.centerX, item.centerY);
     item.thumbnailPath = captureThumbnail(objects, item.centerX, item.centerY, minX, maxX, minY, maxY);
 
