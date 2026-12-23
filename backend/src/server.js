@@ -321,7 +321,7 @@ app.post("/v1/races",auth,asyncRoute(async(req,res)=>{
 app.get("/v1/races/open",auth,asyncRoute(async(_req,res)=>{
   const result=await pool.query(`SELECT r.id,r.level_name,r.level_id,r.max_players,count(rp.player_id)::int AS players
     FROM races r JOIN race_players rp ON rp.race_id=r.id
-    WHERE r.status='waiting' GROUP BY r.id ORDER BY r.created_at DESC LIMIT 30`);
+    WHERE r.status='waiting' AND r.started_at IS NULL GROUP BY r.id ORDER BY r.created_at DESC LIMIT 30`);
   res.json({races:result.rows});
 }));
 app.post("/v1/races/quick-match",auth,asyncRoute(async(req,res)=>{
@@ -329,7 +329,7 @@ app.post("/v1/races/quick-match",auth,asyncRoute(async(req,res)=>{
   try {
     await client.query("BEGIN");
     let found=await client.query(`SELECT r.id FROM races r
-      WHERE r.status='waiting' AND ($1::bigint IS NULL OR r.level_id=$1)
+      WHERE r.status='waiting' AND r.started_at IS NULL AND ($1::bigint IS NULL OR r.level_id=$1)
       AND (SELECT count(*) FROM race_players rp WHERE rp.race_id=r.id)<r.max_players
       AND NOT EXISTS(SELECT 1 FROM race_players mine WHERE mine.race_id=r.id AND mine.player_id=$2)
       ORDER BY CASE WHEN EXISTS (
@@ -347,15 +347,15 @@ app.post("/v1/races/quick-match",auth,asyncRoute(async(req,res)=>{
 }));
 app.post("/v1/races/:id/join",auth,asyncRoute(async(req,res)=>{
   const player=await playerFrom(req);
-  const check=await pool.query("SELECT status,max_players,(SELECT count(*) FROM race_players WHERE race_id=races.id)::int AS count FROM races WHERE id=$1",[req.params.id]);
-  if(!check.rowCount||check.rows[0].status!=="waiting")return res.status(409).json({error:"Race is not accepting players"});
+  const check=await pool.query("SELECT status,started_at,max_players,(SELECT count(*) FROM race_players WHERE race_id=races.id)::int AS count FROM races WHERE id=$1",[req.params.id]);
+  if(!check.rowCount||check.rows[0].status!=="waiting"||check.rows[0].started_at)return res.status(409).json({error:"Race is not accepting players"});
   if(check.rows[0].count>=check.rows[0].max_players)return res.status(409).json({error:"Race is full"});
   await pool.query("INSERT INTO race_players(race_id,player_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.params.id,player.id]);
   const race=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.updated",race);res.json({race});
 }));
 app.patch("/v1/races/:id/level",auth,asyncRoute(async(req,res)=>{
   const levelId=Number(req.body?.levelId);const levelName=String(req.body?.levelName||"").slice(0,100);
-  const result=await pool.query("UPDATE races SET level_id=$1,level_name=$2 WHERE id=$3 AND host_id=$4 AND status='waiting' RETURNING id",[Number.isSafeInteger(levelId)&&levelId>0?levelId:null,levelName,req.params.id,req.player.sub]);
+  const result=await pool.query("UPDATE races SET level_id=$1,level_name=$2 WHERE id=$3 AND host_id=$4 AND status='waiting' AND started_at IS NULL RETURNING id",[Number.isSafeInteger(levelId)&&levelId>0?levelId:null,levelName,req.params.id,req.player.sub]);
   if(!result.rowCount)return res.status(403).json({error:"Only the host can choose a level while the lobby is waiting"});
   const race=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.updated",race);res.json({race});
 }));
@@ -422,8 +422,8 @@ app.post("/v1/races/:id/invites",auth,asyncRoute(async(req,res)=>{
   if(!/^[0-9a-f-]{36}$/i.test(target)||target===req.player.sub)return res.status(400).json({error:"Enter a valid friend ID."});
   const member=await pool.query("SELECT 1 FROM race_players WHERE race_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
   if(!member.rowCount)return res.status(403).json({error:"Join the race before inviting friends."});
-  const race=await pool.query("SELECT status FROM races WHERE id=$1",[req.params.id]);
-  if(!race.rowCount||race.rows[0].status!=="waiting")return res.status(409).json({error:"Race is no longer accepting invites."});
+  const race=await pool.query("SELECT status,started_at FROM races WHERE id=$1",[req.params.id]);
+  if(!race.rowCount||race.rows[0].status!=="waiting"||race.rows[0].started_at)return res.status(409).json({error:"Race is no longer accepting invites."});
   const friend=await pool.query("SELECT 1 FROM friendships WHERE player_a=LEAST($1::uuid,$2::uuid) AND player_b=GREATEST($1::uuid,$2::uuid)",[req.player.sub,target]);
   if(!friend.rowCount)return res.status(403).json({error:"You can only invite friends."});
   const invite=await pool.query("INSERT INTO race_invites(race_id,sender_id,receiver_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id",[req.params.id,req.player.sub,target]);
@@ -432,7 +432,7 @@ app.post("/v1/races/:id/invites",auth,asyncRoute(async(req,res)=>{
   res.status(201).json({inviteId:invite.rows[0].id});
 }));
 app.get("/v1/race-invites",auth,asyncRoute(async(req,res)=>{
-  const result=await pool.query("SELECT i.id,i.race_id,i.created_at,p.display_name AS sender_name,r.level_name,r.status AS race_status,(SELECT count(*)::int FROM race_players rp WHERE rp.race_id=r.id) AS players FROM race_invites i JOIN players p ON p.id=i.sender_id JOIN races r ON r.id=i.race_id WHERE i.receiver_id=$1 AND i.status='pending' AND r.status='waiting' ORDER BY i.created_at DESC",[req.player.sub]);
+  const result=await pool.query("SELECT i.id,i.race_id,i.created_at,p.display_name AS sender_name,r.level_name,r.status AS race_status,(SELECT count(*)::int FROM race_players rp WHERE rp.race_id=r.id) AS players FROM race_invites i JOIN players p ON p.id=i.sender_id JOIN races r ON r.id=i.race_id WHERE i.receiver_id=$1 AND i.status='pending' AND r.status='waiting' AND r.started_at IS NULL ORDER BY i.created_at DESC",[req.player.sub]);
   res.json({invites:result.rows});
 }));
 app.post("/v1/race-invites/:id/accept",auth,asyncRoute(async(req,res)=>{
@@ -441,8 +441,8 @@ app.post("/v1/race-invites/:id/accept",auth,asyncRoute(async(req,res)=>{
     await client.query("BEGIN");
     const invite=await client.query("SELECT race_id FROM race_invites WHERE id=$1 AND receiver_id=$2 AND status='pending' FOR UPDATE",[req.params.id,req.player.sub]);
     if(!invite.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Race invite not found."});}
-    const race=await client.query("SELECT status,max_players,(SELECT count(*) FROM race_players WHERE race_id=races.id)::int AS count FROM races WHERE id=$1 FOR UPDATE",[invite.rows[0].race_id]);
-    if(!race.rowCount||race.rows[0].status!=="waiting"||race.rows[0].count>=race.rows[0].max_players){await client.query("ROLLBACK");return res.status(409).json({error:"Race is no longer available."});}
+    const race=await client.query("SELECT status,started_at,max_players,(SELECT count(*) FROM race_players WHERE race_id=races.id)::int AS count FROM races WHERE id=$1 FOR UPDATE",[invite.rows[0].race_id]);
+    if(!race.rowCount||race.rows[0].status!=="waiting"||race.rows[0].started_at||race.rows[0].count>=race.rows[0].max_players){await client.query("ROLLBACK");return res.status(409).json({error:"Race is no longer available."});}
     await client.query("INSERT INTO race_players(race_id,player_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[invite.rows[0].race_id,req.player.sub]);
     await client.query("UPDATE race_invites SET status='accepted',updated_at=now() WHERE id=$1",[req.params.id]);
     await client.query("COMMIT");
