@@ -175,12 +175,12 @@ class RacePopup : public Popup {
         if (m_request == RequestKind::RaceInvites) {
             auto invites=data["invites"].asArray();
             m_firstRaceInvite.clear();
-            std::string summary="RACE INVITATIONS\\n\\n";
+            std::string summary="RACE INVITATIONS\n\n";
             if(invites)for(auto const& invite:invites.unwrap()){
                 auto id=invite["id"].asString();auto sender=invite["sender_name"].asString();
                 auto level=invite["level_name"].asString();
                 if(m_firstRaceInvite.empty()&&id)m_firstRaceInvite=id.unwrap();
-                summary+=fmt::format("{} invited you — {}\\n",sender?sender.unwrap():"Friend",level?level.unwrap():"Level not selected");
+                summary+=fmt::format("{} invited you — {}\n",sender?sender.unwrap():"Friend",level?level.unwrap():"Level not selected");
             }
             if(!invites||invites.unwrap().empty())summary+="No pending race invitations.";
             if(m_roomInfo)m_roomInfo->setString(summary.c_str());
