@@ -72,3 +72,10 @@ Apply the additive party and notification tables in `schema.sql` before using th
 - Upload the binary with the returned method/URL/headers, then create a Watch post with `objectKey` and a title at `POST /v1/watch/posts`.
 - Feed and saved-post responses return short-lived signed GET URLs for private Neon Object Storage objects.
 - The storage bucket is private. The API signs each upload/download; the native GD+ screen currently posts external HTTPS URLs and does not yet include the iOS binary file picker.
+
+
+### Player profiles and presence
+- `PATCH /v1/me/profile` updates the optional display name, status message, and profile visibility (`public`, `friends`, or `private`).
+- `PATCH /v1/me/presence` updates activity (`online`, `building`, `racing`, `recording`, `watching`, or `away`) and optional current level ID.
+- `GET /v1/players/:id/profile` enforces profile visibility and returns activity, status, current level ID, and online state.
+- Friend list rows now include activity and status message.
