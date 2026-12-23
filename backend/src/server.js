@@ -491,9 +491,11 @@ app.post("/v1/watch/posts",auth,asyncRoute(async(req,res)=>{
 }));
 app.get("/v1/watch/feed",auth,asyncRoute(async(req,res)=>{
   const cursor=String(req.query.cursor||"");
-  const result=await pool.query("SELECT cp.id,cp.title,cp.description,cp.media_url,cp.media_type,cp.created_at,p.id AS creator_id,p.display_name AS creator_name,(SELECT count(*)::int FROM creator_post_likes l WHERE l.post_id=cp.id) AS likes,(SELECT count(*)::int FROM creator_comments c WHERE c.post_id=cp.id) AS comments,EXISTS(SELECT 1 FROM creator_post_likes l WHERE l.post_id=cp.id AND l.player_id=$1) AS liked,EXISTS(SELECT 1 FROM creator_saves s WHERE s.post_id=cp.id AND s.player_id=$1) AS saved FROM creator_posts cp JOIN players p ON p.id=cp.player_id WHERE cp.removed_at IS NULL AND cp.visibility='public' AND ($2='' OR cp.created_at<$2::timestamptz) ORDER BY cp.created_at DESC LIMIT 30",[req.player.sub,cursor]);
+  const query=String(req.query.q||"").trim().slice(0,80);
+  const sort=["latest","trending","following"].includes(req.query.sort)?req.query.sort:"latest";
+  const result=await pool.query("SELECT cp.id,cp.title,cp.description,cp.media_url,cp.media_type,cp.created_at,p.id AS creator_id,p.display_name AS creator_name,(SELECT count(*)::int FROM creator_post_likes l WHERE l.post_id=cp.id) AS likes,(SELECT count(*)::int FROM creator_comments c WHERE c.post_id=cp.id) AS comments,EXISTS(SELECT 1 FROM creator_post_likes l WHERE l.post_id=cp.id AND l.player_id=$1) AS liked,EXISTS(SELECT 1 FROM creator_saves s WHERE s.post_id=cp.id AND s.player_id=$1) AS saved FROM creator_posts cp JOIN players p ON p.id=cp.player_id WHERE cp.removed_at IS NULL AND cp.visibility='public' AND ($2='' OR cp.created_at<$2::timestamptz) AND ($3='' OR cp.title ILIKE $3 OR p.display_name ILIKE $3) AND ($4<>'following' OR EXISTS(SELECT 1 FROM creator_follows f WHERE f.follower_id=$1 AND f.creator_id=p.id)) ORDER BY CASE WHEN $4='trending' THEN (SELECT count(*) FROM creator_post_likes l WHERE l.post_id=cp.id) END DESC NULLS LAST,cp.created_at DESC LIMIT 30",[req.player.sub,cursor,query?"%"+query+"%":"",sort]);
   const posts=await Promise.all(result.rows.map(async post=>({...post,media_url:post.media_url.startsWith("neon://")&&mediaReady?await getSignedUrl(s3,new GetObjectCommand({Bucket:MEDIA_BUCKET,Key:post.media_url.slice(7)}),{expiresIn:3600}):post.media_url})));
-  res.json({posts,nextCursor:posts.length?posts[posts.length-1].created_at:null});
+  res.json({posts,nextCursor:posts.length?posts[posts.length-1].created_at:null,sort});
 }));
 app.post("/v1/watch/posts/:id/like",auth,asyncRoute(async(req,res)=>{
   const post=await pool.query("SELECT player_id FROM creator_posts WHERE id=$1 AND removed_at IS NULL",[req.params.id]);
