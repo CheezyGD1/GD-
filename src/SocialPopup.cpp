@@ -61,7 +61,8 @@ class SocialPopup : public Popup {
     void loadParties() { send("GET", "/v1/parties/me", SocialRequest::Parties); }
     void loadInvites() { send("GET", "/v1/party-invites", SocialRequest::Invites); }
     void loadNotifications() { send("GET", "/v1/notifications", SocialRequest::Notifications); }
-    void loadMembers() {\n        if (m_partyId.empty()) { status("Create or join a party first."); return; }\n        send("GET", "/v1/parties/" + m_partyId + "/members", SocialRequest::PartyMembers);\n    }\n    void loadMessages() {
+    void loadMembers() {
+        if (m_partyId.empty()) { status("Create or join a party first."); return; }\n        send("GET", "/v1/parties/" + m_partyId + "/members", SocialRequest::PartyMembers);\n    }\n    void loadMessages() {
         if (m_partyId.empty()) { status("Create or join a party to open chat."); return; }
         send("GET", "/v1/parties/" + m_partyId + "/messages", SocialRequest::Messages);
     }
@@ -90,7 +91,8 @@ class SocialPopup : public Popup {
         if (m_partyId.empty()) { status("No party selected."); return; }
         send("POST", "/v1/parties/" + m_partyId + "/leave", SocialRequest::LeaveParty, "{}");
     }
-    void onLoadChat(CCObject*) { loadMessages(); }\n    void onMembers(CCObject*) { loadMembers(); }
+    void onLoadChat(CCObject*) { loadMessages(); }
+    void onMembers(CCObject*) { loadMembers(); }
     void onChat(CCObject*) {
         auto body = m_chatInput ? std::string(m_chatInput->getString()) : "";
         if (m_partyId.empty()) { status("Select a party first."); return; }
@@ -187,14 +189,14 @@ class SocialPopup : public Popup {
             case SocialRequest::InviteFriend: status("Party invitation sent."); loadParties(); return;
             case SocialRequest::PartyMembers: {
                 auto members=data["members"].asArray();
-                std::string text="PARTY MEMBERS\\n";
+                std::string text="PARTY MEMBERS\n";
                 if (members) for (auto const& member : members.unwrap()) {
                     auto name=member["name"].asString(); auto role=member["role"].asString();
                     auto online=member["online"].asBool();
-                    text += fmt::format("{} {} [{}]\\n", online && online.unwrap() ? "[ONLINE]" : "[OFFLINE]",
+                    text += fmt::format("{} {} [{}]\n", online && online.unwrap() ? "[ONLINE]" : "[OFFLINE]",
                         name ? name.unwrap() : "Player", role ? role.unwrap() : "member");
                 }
-                if (!members || members.unwrap().empty()) text += "No party members found.\\n";
+                if (!members || members.unwrap().empty()) text += "No party members found.\n";
                 if (m_content) m_content->setString(text.c_str());
                 status(fmt::format("{} party member(s).", members ? members.unwrap().size() : 0));
                 return;
@@ -246,7 +248,8 @@ class SocialPopup : public Popup {
         add("Leave",menu_selector(SocialPopup::onLeave),-48.f,-22.f);
         add("Chat",menu_selector(SocialPopup::onChat),48.f,-22.f);
         add("Load Chat",menu_selector(SocialPopup::onLoadChat),145.f,-22.f);
-        add("Read New",menu_selector(SocialPopup::onRead),0.f,-53.f);\n        add("Members",menu_selector(SocialPopup::onMembers),145.f,-53.f);
+        add("Read New",menu_selector(SocialPopup::onRead),0.f,-53.f);
+        add("Members",menu_selector(SocialPopup::onMembers),145.f,-53.f);
         m_listener.bind(this,&SocialPopup::onTask);
         refresh();
         return true;
