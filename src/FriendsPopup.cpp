@@ -5,6 +5,11 @@
 using namespace geode::prelude;
 
 namespace {
+std::string escapeJson(std::string const& value) {
+    std::string out;
+    for (char c : value) { if (c == '\\' || c == '"') out += '\\'; if (c != '\n' && c != '\r') out += c; }
+    return out;
+}
 constexpr auto API = "https://gdplus-race-api.onrender.com";
 enum class FriendsRequest { None, Session, Me, List, Search, Add, Remove, Accept, Decline, Profile, SaveProfile };
 
@@ -88,7 +93,7 @@ class FriendsPopup : public Popup {
         auto visibility=m_privacy?std::string(m_privacy->getString()):"friends";
         if(visibility!="public"&&visibility!="friends"&&visibility!="private"){status("Privacy must be public, friends, or private.");return;}
         send("PATCH","/v1/me/profile",FriendsRequest::SaveProfile,
-            fmt::format(R"({{"statusMessage":"{}","visibility":"{}"}})",message,visibility));
+            fmt::format(R"({{"statusMessage":"{}","visibility":"{}"}})",escapeJson(message),escapeJson(visibility)));
     }
 
     void onAccept(CCObject*) {
@@ -139,8 +144,11 @@ class FriendsPopup : public Popup {
                     auto name = friendData["name"].asString();
                     auto id = friendData["id"].asString();
                     auto online = friendData["online"].asBool();
-                    text += fmt::format("{} {}\n", online && online.unwrap() ? "[ONLINE]" : "[OFFLINE]",
-                        name ? name.unwrap() : "Player");
+                    auto activity = friendData["activity"].asString();
+                    auto message = friendData["statusMessage"].asString();
+                    text += fmt::format("{} {} — {}\n", online && online.unwrap() ? "[ONLINE]" : "[OFFLINE]",
+                        name ? name.unwrap() : "Player", activity ? activity.unwrap() : "online");
+                    if(message && !message.unwrap().empty()) text += "  " + message.unwrap() + "\n";
                     if (id) text += fmt::format("  {}\n", id.unwrap());
                 }
             }
@@ -165,7 +173,7 @@ class FriendsPopup : public Popup {
             auto name=profile["display_name"].asString();auto message=profile["status_message"].asString();
             auto activity=profile["activity"].asString();auto visibility=profile["profile_visibility"].asString();
             auto level=profile["current_level_id"].asInt();auto online=profile["online"].asBool();
-            std::string details=fmt::format("PROFILE: {}\\nSTATUS: {}\\nACTIVITY: {}\\nPRIVACY: {}\\nLEVEL ID: {}",
+            std::string details=fmt::format("PROFILE: {}\nSTATUS: {}\nACTIVITY: {}\nPRIVACY: {}\nLEVEL ID: {}",
                 name?name.unwrap():"Player",message?message.unwrap():"",activity?activity.unwrap():"online",
                 visibility?visibility.unwrap():"friends",level?level.unwrap():0);
             if(m_list)m_list->setString(details.c_str());
