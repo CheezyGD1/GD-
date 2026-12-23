@@ -255,7 +255,7 @@ class WatchPopup : public Popup {
         };
         add("Refresh", menu_selector(WatchPopup::onRefresh), -140.f, 20.f);
         add("Post URL", menu_selector(WatchPopup::onPost), -45.f, 20.f);
-        add("Upload File", menu_selector(WatchPopup::onPickVideo), -45.f, -12.f);
+        add("Upload File", menu_selector(WatchPopup::onPickVideo), -145.f, -12.f);
         add("Like Top", menu_selector(WatchPopup::onLike), 55.f, 20.f);
         add("Save Top", menu_selector(WatchPopup::onSave), 145.f, 20.f);
         add("Comment", menu_selector(WatchPopup::onComment), 0.f, -12.f);
