@@ -74,11 +74,11 @@ app.post("/v1/session", asyncRoute(async(req,res)=>{
 }));
 app.get("/v1/me",auth,asyncRoute(async(req,res)=>res.json({player:await playerFrom(req)})));
 app.patch("/v1/me/profile",auth,asyncRoute(async(req,res)=>{
-  const displayName=String(req.body?.displayName||"").trim().replace(/[^A-Za-z0-9_ -]/g,"").slice(0,24);
+  const displayName=req.body?.displayName===undefined?null:String(req.body.displayName).trim().replace(/[^A-Za-z0-9_ -]/g,"").slice(0,24);
   const statusMessage=String(req.body?.statusMessage||"").trim().slice(0,80);
   const visibility=["public","friends","private"].includes(req.body?.visibility)?req.body.visibility:"friends";
-  if(displayName.length<2)return res.status(400).json({error:"Display name must be at least 2 characters."});
-  const result=await pool.query("UPDATE players SET display_name=$2,status_message=$3,profile_visibility=$4 WHERE id=$1 RETURNING id,display_name,status_message,profile_visibility,activity,current_level_id",[req.player.sub,displayName,statusMessage,visibility]);
+  if(displayName!==null&&displayName.length<2)return res.status(400).json({error:"Display name must be at least 2 characters."});
+  const result=await pool.query("UPDATE players SET display_name=COALESCE($2,display_name),status_message=$3,profile_visibility=$4 WHERE id=$1 RETURNING id,display_name,status_message,profile_visibility,activity,current_level_id",[req.player.sub,displayName,statusMessage,visibility]);
   res.json({profile:result.rows[0]});
 }));
 app.patch("/v1/me/presence",auth,asyncRoute(async(req,res)=>{
@@ -115,7 +115,7 @@ app.get("/v1/friends",auth,asyncRoute(async(req,res)=>{
   const outgoing=await pool.query(`SELECT fr.id,p.id AS player_id,p.display_name
     FROM friend_requests fr JOIN players p ON p.id=fr.receiver_id
     WHERE fr.sender_id=$1 AND fr.status='pending' ORDER BY fr.created_at DESC`,[req.player.sub]);
-  res.json({friends:result.rows.map(p=>({id:p.id,name:p.display_name,online:Date.now()-new Date(p.last_seen_at).getTime()<90000,lastSeen:p.last_seen_at})),incoming:incoming.rows,outgoing:outgoing.rows});
+  res.json({friends:result.rows.map(p=>({id:p.id,name:p.display_name,online:Date.now()-new Date(p.last_seen_at).getTime()<90000,lastSeen:p.last_seen_at,statusMessage:p.status_message,activity:p.activity})),incoming:incoming.rows,outgoing:outgoing.rows});
 }));
 app.post("/v1/friends/requests",auth,asyncRoute(async(req,res)=>{
   const target=String(req.body?.playerId||"");
