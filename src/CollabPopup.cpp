@@ -7,7 +7,7 @@ using namespace geode::prelude;
 
 namespace {
 constexpr auto API="https://gdplus-race-api.onrender.com";
-enum class CollabRequest { None, Session, List, Create, Invite, Details, Operations, Close };
+enum class CollabRequest { None, Session, List, Create, Invite, Details, Operations, History, Chat, Close };
 
 class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
     EventListener<web::WebTask> m_listener;
@@ -17,6 +17,7 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
     CCTextInputNode* m_name=nullptr;
     CCTextInputNode* m_friend=nullptr;
     CCTextInputNode* m_sessionInput=nullptr;
+    CCTextInputNode* m_chatInput=nullptr;
     std::string m_token;
     std::string m_sessionId;
     int m_revision=0;
@@ -90,6 +91,19 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
         if(m_sessionId.empty()){status("Select a collaboration first.");return;}
         send("GET","/v1/editor/sessions/"+m_sessionId+"/operations?after="+std::to_string(m_revision),CollabRequest::Operations);
     }
+    void onHistory(CCObject*) {
+        if(m_sessionId.empty()){status("Select a collaboration first.");return;}
+        send("GET","/v1/editor/sessions/"+m_sessionId+"/history",CollabRequest::History);
+    }
+    void onChat(CCObject*) {
+        if(m_sessionId.empty()){status("Select a collaboration first.");return;}
+        auto body=m_chatInput?std::string(m_chatInput->getString()):std::string();
+        if(body.empty()){status("Write a message first.");return;}
+        std::string escaped;
+        for(char ch:body){if(ch=='"'||ch=='\\')escaped+='\\';if(ch=='\n'||ch=='\r')continue;escaped+=ch;}
+        send("POST","/v1/editor/sessions/"+m_sessionId+"/chat",CollabRequest::Chat,
+            fmt::format(R"({{"body":"{}"}})",escaped));
+    }
     void onClose(CCObject*){
         if(m_sessionId.empty()){status("Select a collaboration first.");return;}
         send("POST","/v1/editor/sessions/"+m_sessionId+"/close",CollabRequest::Close,"{}");
@@ -145,6 +159,18 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
                 if(m_content)m_content->setString(output.c_str());
                 status("Session details loaded. Editor operation sync is available through the service.");return;
             }
+            case CollabRequest::History:{
+                auto history=data["history"].asArray();std::string output="COLLABORATION HISTORY\n\n";
+                if(history)for(auto const& item:history.unwrap()){
+                    auto revision=item["revision"].asInt();auto author=item["author"].asString();
+                    auto operation=item["operation"];auto type=operation["type"].asString();
+                    output+=fmt::format("Revision {} — {} ({})\n",revision?revision.unwrap():0,
+                        author?author.unwrap():"Player",type?type.unwrap():"change");
+                }
+                if(!history||history.unwrap().empty())output+="No saved revisions yet.\n";
+                if(m_content)m_content->setString(output.c_str());status("History loaded.");return;
+            }
+            case CollabRequest::Chat:{if(m_chatInput)m_chatInput->setString("");status("Message sent to collaboration chat.");return;}
             case CollabRequest::Operations:{
                 auto operations=data["operations"].asArray();int count=0;
                 if(operations)for(auto const& operation:operations.unwrap()){
@@ -168,16 +194,20 @@ class CollabPopup : public Popup, public cocos2d::extension::WebSocket::Delegate
         m_name=CCTextInputNode::create(155.f,22.f,"Session name","bigFont.fnt");
         m_friend=CCTextInputNode::create(190.f,22.f,"Friend GD+ ID","bigFont.fnt");
         m_sessionInput=CCTextInputNode::create(220.f,22.f,"Room ID from list","bigFont.fnt");
+        m_chatInput=CCTextInputNode::create(240.f,22.f,"Collaboration chat message","bigFont.fnt");
         auto savedRoom=Mod::get()->getSavedValue<std::string>("gdplus-editor-session-id","");
         if(!savedRoom.empty())m_sessionInput->setString(savedRoom.c_str());
         m_mainLayer->addChildAtPosition(m_name,Anchor::Bottom,{-112.f,82.f});
         m_mainLayer->addChildAtPosition(m_friend,Anchor::Bottom,{105.f,82.f});
         m_mainLayer->addChildAtPosition(m_sessionInput,Anchor::Bottom,{0.f,112.f});
+        m_mainLayer->addChildAtPosition(m_chatInput,Anchor::Bottom,{0.f,85.f});
         auto add=[this](char const* label,auto handler,float x,float y){
             auto item=CCMenuItemSpriteExtra::create(ButtonSprite::create(label,"goldFont.fnt","GJ_button_01.png",.5f),this,handler);
             m_buttonMenu->addChildAtPosition(item,Anchor::Bottom,{x,y});
         };
         add("Use Room",menu_selector(CollabPopup::onUseSession),0.f,62.f);
+        add("Send Chat",menu_selector(CollabPopup::onChat),-125.f,4.f);
+        add("History",menu_selector(CollabPopup::onHistory),0.f,4.f);
         add("Refresh",menu_selector(CollabPopup::onRefresh),-145.f,35.f);
         add("Create",menu_selector(CollabPopup::onCreate),-48.f,35.f);
         add("Details",menu_selector(CollabPopup::onDetails),48.f,35.f);
