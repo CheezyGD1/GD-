@@ -1,5 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/utils/async.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <chrono>
@@ -16,8 +17,8 @@ constexpr auto API = "https://gdplus-race-api.onrender.com";
 
 class $modify(GDPlusRacePlayLayer, PlayLayer) {
     struct Fields {
-        EventListener<web::WebTask> listener;
-        EventListener<web::WebTask> snapshotListener;
+        async::TaskHolder<web::WebResponse> listener;
+        async::TaskHolder<web::WebResponse> snapshotListener;
         float elapsed = 0.f;
         float snapshotElapsed = 0.f;
         bool requestPending = false;
@@ -30,8 +31,6 @@ class $modify(GDPlusRacePlayLayer, PlayLayer) {
 
     bool init(GJGameLevel* level, bool dontCreateObjects) {
         if (!PlayLayer::init(level, dontCreateObjects)) return false;
-        m_fields->listener.bind(this, &GDPlusRacePlayLayer::onRaceRequest);
-        m_fields->snapshotListener.bind(this, &GDPlusRacePlayLayer::onSnapshotRequest);
         return true;
     }
 
@@ -56,21 +55,15 @@ class $modify(GDPlusRacePlayLayer, PlayLayer) {
         m_fields->hudRoot->addChild(m_fields->hudTitle);
     }
 
-    void onRaceRequest(web::WebTask::Event* event) {
+    void onRaceRequest(web::WebResponse response) {
         m_fields->requestPending = false;
-        if (event->isCancelled()) return;
-        auto response = event->getValue();
-        if (response && !response->ok()) {
-            log::debug("GD+ race progress returned HTTP {}", response->code());
-        }
+        if (!response.ok()) log::debug("GD+ race progress returned HTTP {}", response.code());
     }
 
-    void onSnapshotRequest(web::WebTask::Event* event) {
+    void onSnapshotRequest(web::WebResponse response) {
         m_fields->snapshotPending = false;
-        if (event->isCancelled()) return;
-        auto response = event->getValue();
-        if (!response || !response->ok()) return;
-        auto parsed = response->json();
+        if (!response.ok()) return;
+        auto parsed = response.json();
         if (!parsed) return;
         auto race = parsed.unwrap()["race"];
         auto players = race["players"].asArray();
@@ -133,8 +126,9 @@ class $modify(GDPlusRacePlayLayer, PlayLayer) {
         web::WebRequest request;
         request.header("Accept", "application/json");
         request.header("Authorization", "Bearer " + token);
-        m_fields->snapshotListener.setFilter(
-            request.get(std::string(API) + "/v1/races/" + room));
+        m_fields->snapshotListener.spawn(
+            request.get(std::string(API) + "/v1/races/" + room),
+            [this](web::WebResponse response) { onSnapshotRequest(std::move(response)); });
         m_fields->snapshotPending = true;
     }
 
@@ -149,14 +143,16 @@ class $modify(GDPlusRacePlayLayer, PlayLayer) {
         request.header("Content-Type", "application/json");
         if (finish) {
             request.bodyString("{}");
-            m_fields->listener.setFilter(request.send("POST", std::string(API) + "/v1/races/" + room + "/finish"));
+            m_fields->listener.spawn(request.send("POST", std::string(API) + "/v1/races/" + room + "/finish"),
+                [this](web::WebResponse response) { onRaceRequest(std::move(response)); });
             m_fields->finishSent = true;
         } else {
             auto progress = getCurrentPercentInt();
             auto body = fmt::format(R"({{"progress":{},"newAttempt":{}}})",
                 progress, m_fields->attemptPending ? "true" : "false");
             request.bodyString(body);
-            m_fields->listener.setFilter(request.send("POST", std::string(API) + "/v1/races/" + room + "/progress"));
+            m_fields->listener.spawn(request.send("POST", std::string(API) + "/v1/races/" + room + "/progress"),
+                [this](web::WebResponse response) { onRaceRequest(std::move(response)); });
             m_fields->attemptPending = false;
         }
         m_fields->requestPending = true;
@@ -237,7 +233,7 @@ GDPlusRaceDownloadDelegate g_raceDownloadDelegate;
 
 class $modify(GDPlusRaceMenuLayer, MenuLayer) {
     struct Fields {
-        EventListener<web::WebTask> raceListener;
+        async::TaskHolder<web::WebResponse> raceListener;
         bool requestPending = false;
         float pollElapsed = 0.f;
         int64_t startAtMs = 0;
@@ -249,7 +245,6 @@ class $modify(GDPlusRaceMenuLayer, MenuLayer) {
         g_raceLaunchLevel = nullptr;
         g_raceLaunchRequested = false;
         g_raceDownloadPending = false;
-        m_fields->raceListener.bind(this, &GDPlusRaceMenuLayer::onRaceSnapshot);
         schedule(schedule_selector(GDPlusRaceMenuLayer::pollRace), 0.75f);
         return true;
     }
@@ -263,15 +258,14 @@ class $modify(GDPlusRaceMenuLayer, MenuLayer) {
         web::WebRequest request;
         request.header("Accept", "application/json");
         request.header("Authorization", "Bearer " + token);
-        m_fields->raceListener.setFilter(request.get(std::string(API) + "/v1/races/" + room));
+        m_fields->raceListener.spawn(request.get(std::string(API) + "/v1/races/" + room),
+            [this](web::WebResponse response) { onRaceSnapshot(std::move(response)); });
         m_fields->requestPending = true;
     }
 
-    void onRaceSnapshot(web::WebTask::Event* event) {
+    void onRaceSnapshot(web::WebResponse response) {
         m_fields->requestPending = false;
-        if (event->isCancelled()) return;
-        auto response = event->getValue();
-        if (!response || !response->ok()) return;
+        if (!response.ok()) return;
         auto parsed = response->json();
         if (!parsed) return;
         auto race = parsed.unwrap()["race"];
