@@ -1,5 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/utils/async.hpp>
 #include <string>
 
 using namespace geode::prelude;
@@ -14,7 +15,7 @@ constexpr auto API = "https://gdplus-race-api.onrender.com";
 enum class FriendsRequest { None, Session, Me, List, Search, Add, Remove, Accept, Decline, Profile, SaveProfile };
 
 class FriendsPopup : public Popup {
-    EventListener<web::WebTask> m_listener;
+    async::TaskHolder<web::WebResponse> m_listener;
     CCLabelBMFont* m_status = nullptr;
     CCLabelBMFont* m_list = nullptr;
     CCTextInputNode* m_friendId = nullptr;
@@ -38,11 +39,11 @@ class FriendsPopup : public Popup {
         request.header("Accept", "application/json");
         if (!m_token.empty()) request.header("Authorization", "Bearer " + m_token);
         if (method == "GET") {
-            m_listener.setFilter(request.get(std::string(API) + path));
+            m_listener.spawn(request.get(std::string(API) + path), [this](web::WebResponse response) { onTask(std::move(response)); });
         } else {
             request.header("Content-Type", "application/json");
             if (!body.empty()) request.bodyString(body);
-            m_listener.setFilter(request.send(method, std::string(API) + path));
+            m_listener.spawn(request.send(method, std::string(API) + path), [this](web::WebResponse response) { onTask(std::move(response)); });
         }
         status("Connecting...");
     }
@@ -111,11 +112,11 @@ class FriendsPopup : public Popup {
         if (event->isCancelled()) { status("Request cancelled."); return; }
         auto response = event->getValue();
         if (!response) { status("No server response."); return; }
-        if (!response->ok()) {
-            status(fmt::format("Server error ({})", response->code()));
+        if (!response.ok()) {
+            status(fmt::format("Server error ({})", response.code()));
             return;
         }
-        auto parsed = response->json();
+        auto parsed = response.json();
         if (!parsed) { status("Couldn't read server response."); return; }
         auto data = parsed.unwrap();
 
@@ -211,7 +212,7 @@ class FriendsPopup : public Popup {
         m_list->setScale(.36f);
         m_list->setAnchorPoint({0.f, 1.f});
         m_list->setAlignment(kCCTextAlignmentLeft);
-        m_list->setDimensions({300.f, 125.f});
+        m_list->setWidth(300.f, 125.f});
         m_mainLayer->addChildAtPosition(m_list, Anchor::Center, {-145.f, 8.f});
 
         m_friendId = CCTextInputNode::create(250.f, 30.f, "Friend name or GD+ ID", "bigFont.fnt");
@@ -250,7 +251,6 @@ class FriendsPopup : public Popup {
         m_buttonMenu->addChildAtPosition(profile, Anchor::Bottom, {0.f, -43.f});
         m_buttonMenu->addChildAtPosition(saveProfile, Anchor::Bottom, {100.f, -43.f});
 
-        m_listener.bind(this, &FriendsPopup::onTask);
         load();
         return true;
     }
