@@ -810,6 +810,22 @@ wss.on("connection",async(ws,request)=>{
           } else if(msg.event==="live.signal"&&ws.liveRole==="viewer"){
             const signal=data.signal;
             if(signal&&typeof signal==="object")broadcastLive(ws.liveSessionId,"live.signal",{from:player.sub,signal},ws);
+          } else if(msg.event==="live.telemetry"&&ws.liveRole==="host"){
+            const device=String(data.device||"Unknown device").slice(0,32);
+            const iconType=String(data.iconType||"cube").slice(0,16);
+            const iconId=Math.max(0,Math.min(999,Number(data.iconId)||0));
+            const tap=data.tap&&typeof data.tap==="object"?data.tap:null;
+            const now=Date.now();
+            ws.liveTapTimes=Array.isArray(ws.liveTapTimes)?ws.liveTapTimes.filter(t=>now-t<1000):[];
+            if(tap){
+              const x=Number(tap.x),y=Number(tap.y);
+              if(Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=1&&y>=0&&y<=1){
+                ws.liveTapTimes.push(now);
+                broadcastLive(ws.liveSessionId,"live.telemetry",{playerId:player.sub,name:player.name,device,iconType,iconId,cps:ws.liveTapTimes.length,tap:{x,y,at:now}});
+              }
+            } else {
+              broadcastLive(ws.liveSessionId,"live.telemetry",{playerId:player.sub,name:player.name,device,iconType,iconId,cps:ws.liveTapTimes.length});
+            }
           }
           return;
         }
