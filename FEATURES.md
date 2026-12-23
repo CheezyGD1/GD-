@@ -13,7 +13,7 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 - [x] Native friend list with online/offline presence, incoming request accept/decline, shareable player IDs, display-name/ID friend requests, and remove-friend action.
 - [ ] Friend profiles, join-friend actions, playing presence, and privacy controls.
 - [x] Native party screen: create a party, invite by GD+ player ID, accept/decline incoming invites, leave a party, and send/read stored chat messages. Backend enforces owner/moderator invite permissions and an eight-member cap.
-- [x] Party member roster, owner-only moderator/member role changes, and permission-checked member removal (service endpoints).\n- [ ] Public/private invite links and native role/kick controls in the client.
+- [x] Party member roster, owner-only moderator/member role changes, and permission-checked member removal in the native client.\n- [ ] Public/private invite links.
 - [ ] Group chats independent of parties.
 - [ ] Activity feed for friend activity and creator uploads.
 - [ ] Profile customization: banners, themes, badges, status message, creator showcase.
