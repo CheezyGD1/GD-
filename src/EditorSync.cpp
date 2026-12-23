@@ -221,7 +221,7 @@ class EditorSyncNode : public CCNode, public cocos2d::extension::WebSocket::Dele
             return;
         }
         auto current=capture();
-        if(m_ready&&current&&*current!=m_lastSnapshot&&*current!=m_pendingSnapshot){
+        if(m_ready&&current&&*current!=m_lastSnapshot){
             auto merged=mergeSnapshots(m_lastSnapshot,*current,snapshot);
             m_revision=std::max(m_revision,revision);
             applySnapshot(merged,revision);
