@@ -118,6 +118,7 @@ class SocialPopup : public Popup {
         send("POST", "/v1/parties/" + m_partyId + "/messages", SocialRequest::SendMessage,
              "{\"body\":\"" + jsonEscape(body) + "\"}");
     }
+    void onChatPoll(float) { if (!m_pending && !m_partyId.empty()) loadMessages(); }
     void onRead(CCObject*) {
         if (m_firstUnread.empty()) { status("No unread notifications."); return; }
         send("PATCH", "/v1/notifications/" + m_firstUnread + "/read", SocialRequest::ReadNotification);
@@ -269,10 +270,14 @@ class SocialPopup : public Popup {
         add("Leave",menu_selector(SocialPopup::onLeave),-48.f,-22.f);
         add("Chat",menu_selector(SocialPopup::onChat),48.f,-22.f);
         add("Load Chat",menu_selector(SocialPopup::onLoadChat),145.f,-22.f);
-        add("Read New",menu_selector(SocialPopup::onRead),0.f,-53.f);
+        add("Promote",menu_selector(SocialPopup::onPromote),-145.f,-53.f);
+        add("Demote",menu_selector(SocialPopup::onDemote),-48.f,-53.f);
+        add("Kick",menu_selector(SocialPopup::onKick),48.f,-53.f);
         add("Members",menu_selector(SocialPopup::onMembers),145.f,-53.f);
+        add("Read New",menu_selector(SocialPopup::onRead),0.f,-82.f);
         m_listener.bind(this,&SocialPopup::onTask);
         refresh();
+        this->schedule(schedule_selector(SocialPopup::onChatPoll), 5.f);
         return true;
     }
 public:
