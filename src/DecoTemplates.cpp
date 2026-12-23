@@ -319,7 +319,7 @@ class $modify(GDPlusEditorUI, EditorUI) {
     bool init(LevelEditorLayer* editorLayer) {
         if (!EditorUI::init(editorLayer)) return false;
         auto button = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Templates", "goldFont.fnt", "GJ_button_02.png", 0.65f),
+            ButtonSprite::create("Templates", "goldFont.fnt", "GJ_button_02.png", 0.42f),
             this, menu_selector(GDPlusEditorUI::onGDPlusTemplates)
         );
         if (!button) return true;
@@ -332,7 +332,7 @@ class $modify(GDPlusEditorUI, EditorUI) {
         if (auto playback = this->getChildByID("playback-menu")) {
             if (auto music = playback->getChildByID("music-playback-button")) {
                 auto world = playback->convertToWorldSpace(music->getPosition());
-                position = ccp(world.x + music->getScaledContentWidth() * 0.5f + 34.f, world.y);
+                position = ccp(world.x + music->getScaledContentWidth() * 0.5f + 22.f, world.y);
             }
         }
         menu->setPosition(position);

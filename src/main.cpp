@@ -14,49 +14,37 @@ using namespace geode::prelude;
 
 #if defined(GDPLUS_IOS_NO_COLLAB)
 void showGDPlusCollabPopup() {
-    FLAlertLayer::create(
-        "Collaboration unavailable",
-        "Live editor collaboration is not included in this iOS build yet.",
-        "OK"
-    )->show();
+    FLAlertLayer::create("Collaboration unavailable",
+        "Live editor collaboration is not included in this iOS build yet.", "OK")->show();
 }
 #endif
 
 class GDPlusHubPopup : public Popup {
     bool init() override {
-        if (!Popup::init(450.f, 270.f)) return false;
+        if (!Popup::init(360.f, 230.f)) return false;
 #if defined(GDPLUS_IOS_UI)
         this->setScale(0.82f);
 #endif
-        setTitle("GD+ HUB");
-        auto description = CCLabelBMFont::create(
-            "Your Geometry Dash social hub.",
-            "chatFont.fnt"
-        );
-        description->setScale(.42f);
-        description->setWidth(285.f);
-        m_mainLayer->addChildAtPosition(description, Anchor::Center, {0.f, 38.f});
-        auto add = [this](char const* title, auto callback, float x) {
+        setTitle("GD+");
+        auto add = [this](char const* title, SEL_MenuHandler callback, float x, float y) {
             auto button = CCMenuItemSpriteExtra::create(
-                ButtonSprite::create(title, "goldFont.fnt", "GJ_button_01.png", .65f),
-                this, callback
-            );
-            m_buttonMenu->addChildAtPosition(button, Anchor::Center, {x, -25.f});
+                ButtonSprite::create(title, "goldFont.fnt", "GJ_button_01.png", 0.55f),
+                this, callback);
+            m_buttonMenu->addChildAtPosition(button, Anchor::Center, {x, y});
         };
-        add("Friends", menu_selector(GDPlusHubPopup::onFriends), -160.f);
-        add("Social", menu_selector(GDPlusHubPopup::onSocial), -80.f);
-        add("Race", menu_selector(GDPlusHubPopup::onRace), 0.f);
-        add("Watch", menu_selector(GDPlusHubPopup::onWatch), 80.f);
-        add("Collab", menu_selector(GDPlusHubPopup::onCollab), 160.f);
-        auto live = CCMenuItemSpriteExtra::create(ButtonSprite::create("GD Live", "goldFont.fnt", "GJ_button_01.png", .65f), this, menu_selector(GDPlusHubPopup::onLive));
-        m_buttonMenu->addChildAtPosition(live, Anchor::Center, {0.f, -75.f});
+        add("Friends", menu_selector(GDPlusHubPopup::onFriends), -100.f, 25.f);
+        add("Social", menu_selector(GDPlusHubPopup::onSocial), 0.f, 25.f);
+        add("Watch", menu_selector(GDPlusHubPopup::onWatch), 100.f, 25.f);
+        add("Live", menu_selector(GDPlusHubPopup::onLive), -50.f, -35.f);
+        add("Party", menu_selector(GDPlusHubPopup::onParty), 50.f, -35.f);
+        add("Collab", menu_selector(GDPlusHubPopup::onCollab), 0.f, -90.f);
         return true;
     }
     void onFriends(CCObject*) { showGDPlusFriendsPopup(); }
     void onSocial(CCObject*) { showGDPlusSocialPopup(); }
-    void onRace(CCObject*) { showGDPlusRacePopup(); }
     void onWatch(CCObject*) { showGDPlusWatchPopup(); }
     void onLive(CCObject*) { showGDPlusLivePopup(); }
+    void onParty(CCObject*) { showGDPlusSocialPopup(); }
     void onCollab(CCObject*) { showGDPlusCollabPopup(); }
 public:
     static GDPlusHubPopup* create() {
@@ -69,79 +57,45 @@ public:
 
 class $modify(GDPlusMenuLayer, MenuLayer) {
     bool init() {
-        if (!MenuLayer::init()) {
-            return false;
-        }
+        if (!MenuLayer::init()) return false;
 
-        auto menu = CCMenu::create();
-        if (!menu) {
-            log::warn("GD+ menu container could not be created");
-            return true;
-        }
+        auto win = CCDirector::sharedDirector()->getWinSize();
+        auto addCircle = [this](char const* frame, CCPoint pos, SEL_MenuHandler callback, char const* id) {
+            auto sprite = CircleButtonSprite::create(frame, CircleBaseColor::Green, CircleBaseSize::Small);
+            if (!sprite) return;
+            auto item = CCMenuItemSpriteExtra::create(sprite, this, callback);
+            if (!item) return;
+            item->setID(id);
+            auto menu = CCMenu::create();
+            menu->setID(std::string(id) + "-menu");
+            menu->addChild(item);
+            menu->setPosition(pos);
+            this->addChild(menu, 100);
+        };
 
-        auto hubButton = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("GD+", "goldFont.fnt", "GJ_button_01.png", 0.65f),
-            this,
-            menu_selector(GDPlusMenuLayer::onGDPlus)
-        );
-        auto raceButton = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("RACE", "goldFont.fnt", "GJ_button_01.png", 0.65f),
-            this,
-            menu_selector(GDPlusMenuLayer::onRace)
-        );
-        auto friendsButton = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("FRIENDS", "goldFont.fnt", "GJ_button_01.png", 0.65f),
-            this,
-            menu_selector(GDPlusMenuLayer::onFriends)
-        );
-        auto socialButton = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("SOCIAL", "goldFont.fnt", "GJ_button_01.png", 0.65f),
-            this,
-            menu_selector(GDPlusMenuLayer::onSocial)
-        );
+        // Compact circular GD+ entry near the lower Globed/mod-button row.
+        addCircle("GJ_plusButton_001.png", ccp(win.width * 0.77f, 35.f),
+            menu_selector(GDPlusMenuLayer::onGDPlus), "gdplus-hub-button");
+        // Social uses the familiar profile/person icon.
+        addCircle("GJ_profileButton_001.png", ccp(win.width * 0.84f, 35.f),
+            menu_selector(GDPlusMenuLayer::onSocial), "gdplus-social-button");
 
-        if (hubButton) {
-            hubButton->setPosition(ccp(-150.0f, 0.0f));
-            menu->addChild(hubButton);
+        // Race entry is a two-flags style button positioned by the Map Packs entry when available.
+        CCPoint racePos = ccp(win.width * 0.92f, 35.f);
+        if (auto mapPacks = this->getChildByID("map-packs-button")) {
+            auto world = mapPacks->getParent()->convertToWorldSpace(mapPacks->getPosition());
+            racePos = ccp(world.x + mapPacks->getScaledContentWidth() + 12.f, world.y);
         }
-        if (raceButton) {
-            raceButton->setPosition(ccp(150.0f, 0.0f));
-            menu->addChild(raceButton);
-        }
-        if (friendsButton) {
-            friendsButton->setPosition(ccp(-50.0f, 0.0f));
-            menu->addChild(friendsButton);
-        }
-        if (socialButton) {
-            socialButton->setPosition(ccp(50.0f, 0.0f));
-            menu->addChild(socialButton);
-        }
-
-        menu->setPosition(ccp(
-            CCDirector::sharedDirector()->getWinSize().width / 2.0f,
-            CCDirector::sharedDirector()->getWinSize().height * 0.78f
-        ));
-        this->addChild(menu, 100);
+        addCircle("GJ_raceButton_001.png", racePos,
+            menu_selector(GDPlusMenuLayer::onRace), "gdplus-race-button");
         return true;
     }
 
-    void onGDPlus(CCObject*) {
-        if (auto popup = GDPlusHubPopup::create()) popup->show();
-    }
-
-    void onRace(CCObject*) {
-        showGDPlusRacePopup();
-    }
-
-    void onFriends(CCObject*) {
-        showGDPlusFriendsPopup();
-    }
-
-    void onSocial(CCObject*) {
-        showGDPlusSocialPopup();
-    }
+    void onGDPlus(CCObject*) { if (auto popup = GDPlusHubPopup::create()) popup->show(); }
+    void onRace(CCObject*) { showGDPlusRacePopup(); }
+    void onSocial(CCObject*) { showGDPlusSocialPopup(); }
 };
 
 $on_mod(Loaded) {
-    log::info("GD+ loaded — hub and separate Race entry points registered.");
+    log::info("GD+ loaded — compact circular hub, social and race entries registered.");
 }
