@@ -288,4 +288,23 @@ bool importFile(asp::fs::Path const& path, std::string& message) {
     return true;
 }
 
+
+bool exportFile(size_t index, asp::fs::Path const& path, std::string& message) {
+    auto items = load();
+    if (index >= items.size()) {
+        message = "Select a template first.";
+        return false;
+    }
+    auto const& item = items[index];
+    auto contents = fmt::format("GDPLUS_TEMPLATE_V1\\n{}\\n{:.3f},{:.3f}\\n{}",
+        safeName(item.name), item.centerX, item.centerY, item.objects);
+    auto written = file::writeStringSafe(path, contents);
+    if (!written) {
+        message = "Could not save the template file.";
+        return false;
+    }
+    message = "Exported " + item.name + ".";
+    return true;
+}
+
 } // namespace gdplus::templates
