@@ -94,7 +94,7 @@ class $modify(GDPlusRacePlayLayer, PlayLayer) {
             auto progress = player["progress"].asInt();
             auto place = player["place"].asInt();
             auto finished = player["finished"].asBool();
-            int percent = progress ? std::max(0, std::min(100, progress.unwrap())) : 0;
+            int percent = progress ? std::max(0, std::min(100, static_cast<int>(progress.unwrap()))) : 0;
             float markerX = left + width * (static_cast<float>(percent) / 100.f);
 
             auto marker = CCLayerColor::create(
@@ -266,7 +266,7 @@ class $modify(GDPlusRaceMenuLayer, MenuLayer) {
     void onRaceSnapshot(web::WebResponse response) {
         m_fields->requestPending = false;
         if (!response.ok()) return;
-        auto parsed = response->json();
+        auto parsed = response.json();
         if (!parsed) return;
         auto race = parsed.unwrap()["race"];
         auto status = race["status"].asString();
