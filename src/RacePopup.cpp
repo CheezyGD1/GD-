@@ -2,6 +2,7 @@
 #include <Geode/utils/web.hpp>
 #include <Geode/cocos/extensions/network/WebSocket.h>
 #include <charconv>
+#include <chrono>
 #include <string>
 
 using namespace geode::prelude;
@@ -287,10 +288,13 @@ class RacePopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
             }
             else if (m_request == RequestKind::StartRace) {
                 Mod::get()->setSavedValue("gdplus-race-status", std::string("countdown"));
-                setStatus("Race countdown started! Everyone launches together in 5 seconds.");
+                setStatus("10-second countdown started! Preparing the level for everyone.");
             }
             else if (raceStatus && raceStatus.unwrap() == "waiting" && startAtMs && startAtMs.unwrap() > 0) {
-                setStatus("Race countdown is synchronized. Preparing the selected level...");
+                auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count();
+                auto seconds = std::max<int64_t>(0, (startAtMs.unwrap() - now + 999) / 1000);
+                setStatus(fmt::format("Synchronized start in {} second(s). Preparing level...", seconds));
             }
             else if (raceStatus && raceStatus.unwrap() == "racing") {
                 Mod::get()->setSavedValue("gdplus-race-status", std::string("racing"));
