@@ -22,3 +22,14 @@ Set `DATABASE_URL` and a long random `JWT_SECRET` in the hosting provider. The m
 ## Local setup
 
 Run `npm install`, apply `schema.sql` to the GDPlus-Race database, set environment variables, then `npm start`.
+
+## Friends API
+
+- `GET /v1/players/search?q=<name>` — find players by display name
+- `GET /v1/friends` — friend list plus incoming/outgoing requests and online presence
+- `POST /v1/friends/requests` — send `{ "playerId": "<UUID>" }`
+- `POST /v1/friends/requests/:id/accept` — accept an incoming request
+- `POST /v1/friends/requests/:id/decline` — decline an incoming request
+- `DELETE /v1/friends/:playerId` — remove a friend
+
+Online presence is based on authenticated API activity in the last 90 seconds. Run the updated `schema.sql` to add the friendship tables.
