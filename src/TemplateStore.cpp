@@ -280,7 +280,7 @@ bool importFile(asp::fs::Path const& path, std::string& message) {
 
     std::string raw;
     for (auto const& entry : items) {
-        if (!raw.empty()) raw += "\\n";
+        if (!raw.empty()) raw += "\n";
         raw += encode(entry);
     }
     Mod::get()->setSavedValue<std::string>(kSaveKey, raw);
@@ -296,7 +296,7 @@ bool exportFile(size_t index, asp::fs::Path const& path, std::string& message) {
         return false;
     }
     auto const& item = items[index];
-    auto contents = fmt::format("GDPLUS_TEMPLATE_V1\\n{}\\n{:.3f},{:.3f}\\n{}",
+    auto contents = fmt::format("GDPLUS_TEMPLATE_V1\n{}\n{:.3f},{:.3f}\n{}",
         safeName(item.name), item.centerX, item.centerY, item.objects);
     auto written = file::writeStringSafe(path, contents);
     if (!written) {
