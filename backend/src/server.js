@@ -795,4 +795,19 @@ wss.on("connection",async(ws,request)=>{
   } catch { ws.close(1011,"Unable to authorize channel"); }
 });
 app.use((err,_req,res,_next)=>{console.error(err);res.status(500).json({error:"GD+ service error"});});
-server.listen(PORT,()=>console.log(`GD+ Race API listening on ${PORT}`));
+pool.query(`
+  CREATE TABLE IF NOT EXISTS editor_session_chat (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    session_id UUID NOT NULL REFERENCES editor_sessions(id) ON DELETE CASCADE,
+    player_id UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    body VARCHAR(500) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS editor_session_chat_timeline_idx
+    ON editor_session_chat(session_id,created_at DESC);
+`).then(()=>{
+  server.listen(PORT,()=>console.log(`GD+ Race API listening on ${PORT}`));
+}).catch(error=>{
+  console.error("GD+ editor collaboration schema initialization failed",error);
+  process.exit(1);
+});
