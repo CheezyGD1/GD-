@@ -67,6 +67,10 @@ function broadcastEditor(sessionId, event, data) {
   const message = JSON.stringify({ event, data });
   for (const client of wss.clients) if (client.readyState === 1 && client.editorSessionId === sessionId) client.send(message);
 }
+function broadcastLive(sessionId, event, data, except = null) {
+  const message = JSON.stringify({ event, data });
+  for (const client of wss.clients) if (client !== except && client.readyState === 1 && client.liveSessionId === sessionId) client.send(message);
+}
 
 app.get("/healthz", (_req,res)=>res.json({ok:true,service:"gdplus-race",version:"0.1.0"}));
 app.post("/v1/session", asyncRoute(async(req,res)=>{
@@ -729,18 +733,19 @@ app.post("/v1/live/sessions",auth,asyncRoute(async(req,res)=>{
 }));
 app.get("/v1/live/sessions",auth,asyncRoute(async(_req,res)=>{
   const result=await pool.query("SELECT s.id,s.title,s.host_id,p.display_name AS host_name,s.party_id,s.playback_url,s.created_at,(SELECT count(*)::int FROM live_viewers v WHERE v.session_id=s.id) AS viewers FROM live_sessions s JOIN players p ON p.id=s.host_id WHERE s.status='live' ORDER BY s.created_at DESC LIMIT 50");
-  res.json({sessions:result.rows,transportConfigured:false});
+  res.json({sessions:result.rows,transportConfigured:false,signalingConfigured:true});
 }));
 app.post("/v1/live/sessions/:id/join",auth,asyncRoute(async(req,res)=>{
   const session=await pool.query("SELECT id,host_id,party_id,playback_url FROM live_sessions WHERE id=$1 AND status='live'",[req.params.id]);
   if(!session.rowCount)return res.status(404).json({error:"Live session ended."});
   if(session.rows[0].party_id&&!await requirePartyMember(session.rows[0].party_id,req.player.sub))return res.status(403).json({error:"This party stream is private."});
   await pool.query("INSERT INTO live_viewers(session_id,player_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[req.params.id,req.player.sub]);
-  res.json({ok:true,playbackUrl:session.rows[0].playback_url,transportConfigured:false});
+  res.json({ok:true,playbackUrl:session.rows[0].playback_url,transportConfigured:false,signalingConfigured:true});
 }));
 app.post("/v1/live/sessions/:id/end",auth,asyncRoute(async(req,res)=>{
   const result=await pool.query("UPDATE live_sessions SET status='ended',ended_at=now() WHERE id=$1 AND host_id=$2 AND status='live' RETURNING id",[req.params.id,req.player.sub]);
   if(!result.rowCount)return res.status(403).json({error:"Only the host can end this stream."});
+  broadcastLive(req.params.id,"live.ended",{sessionId:req.params.id,hostId:req.player.sub});
   res.json({ok:true});
 }));
 
@@ -750,16 +755,17 @@ server.on("upgrade",(request,socket,head)=>{
   const raceId=url.searchParams.get("raceId");
   const partyId=url.searchParams.get("partyId");
   const editorSessionId=url.searchParams.get("editorSessionId");
+  const liveSessionId=url.searchParams.get("liveSessionId");
   try{
     const player=jwt.verify(token,JWT_SECRET,{issuer:"gdplus"});
-    const channels=[raceId,partyId,editorSessionId].filter(Boolean);
+    const channels=[raceId,partyId,editorSessionId,liveSessionId].filter(Boolean);
     if(channels.length!==1)throw new Error("Choose one channel.");
-    request.player=player;request.raceId=raceId;request.partyId=partyId;request.editorSessionId=editorSessionId;
+    request.player=player;request.raceId=raceId;request.partyId=partyId;request.editorSessionId=editorSessionId;request.liveSessionId=liveSessionId;
     wss.handleUpgrade(request,socket,head,ws=>wss.emit("connection",ws,request));
   }catch{socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");socket.destroy();}
 });
 wss.on("connection",async(ws,request)=>{
-  const {player,raceId,partyId,editorSessionId}=request;
+  const {player,raceId,partyId,editorSessionId,liveSessionId}=request;
   try {
     if(raceId){
       const member=await pool.query("SELECT 1 FROM race_players WHERE race_id=$1 AND player_id=$2",[raceId,player.sub]);
@@ -771,6 +777,15 @@ wss.on("connection",async(ws,request)=>{
       if(!member){ws.close(1008,"Join the party first");return;}
       ws.partyId=partyId;
       ws.send(JSON.stringify({event:"party.ready",data:{partyId}}));
+    } else if (liveSessionId) {
+      const live=await pool.query("SELECT id,host_id,party_id,title,status FROM live_sessions WHERE id=$1",[liveSessionId]);
+      if(!live.rowCount||live.rows[0].status!=="live"){ws.close(1008,"Live session has ended");return;}
+      const session=live.rows[0];
+      if(session.party_id&&!await requirePartyMember(liveSessionId,player.sub)){ws.close(1008,"This stream is private");return;}
+      ws.liveSessionId=liveSessionId;
+      ws.liveRole=session.host_id===player.sub?"host":"viewer";
+      ws.send(JSON.stringify({event:"live.ready",data:{sessionId:liveSessionId,title:session.title,role:ws.liveRole}}));
+      broadcastLive(liveSessionId,"live.viewer.joined",{playerId:player.sub,name:player.name,role:ws.liveRole},ws);
     } else {
       const member=await pool.query("SELECT role FROM editor_session_members WHERE session_id=$1 AND player_id=$2",[editorSessionId,player.sub]);
       if(!member.rowCount){ws.close(1008,"Join the collaboration first");return;}
@@ -783,6 +798,20 @@ wss.on("connection",async(ws,request)=>{
       try{
         const msg=JSON.parse(raw.toString());
         if(msg.event==="ping"){ws.send(JSON.stringify({event:"pong",data:{at:Date.now()}}));return;}
+        if(ws.liveSessionId){
+          const data=msg.data&&typeof msg.data==="object"?msg.data:{};
+          if(msg.event==="live.chat"){
+            const body=String(data.body||"").trim().slice(0,300);
+            if(body)broadcastLive(ws.liveSessionId,"live.chat",{playerId:player.sub,name:player.name,body,at:Date.now()});
+          } else if(msg.event==="live.signal"&&ws.liveRole==="host"){
+            const signal=data.signal;
+            if(signal&&typeof signal==="object")broadcastLive(ws.liveSessionId,"live.signal",{from:player.sub,signal},ws);
+          } else if(msg.event==="live.signal"&&ws.liveRole==="viewer"){
+            const signal=data.signal;
+            if(signal&&typeof signal==="object")broadcastLive(ws.liveSessionId,"live.signal",{from:player.sub,signal},ws);
+          }
+          return;
+        }
         if(!ws.editorSessionId)return;
         const data=msg.data&&typeof msg.data==="object"?msg.data:{};
         if(msg.event==="editor.cursor"||msg.event==="editor.selection"){
@@ -791,6 +820,9 @@ wss.on("connection",async(ws,request)=>{
           broadcastEditor(ws.editorSessionId,msg.event,{playerId:player.sub,name:player.name,x,y,objectIds:Array.isArray(data.objectIds)?data.objectIds.slice(0,100).map(v=>String(v).slice(0,80)):[]});
         }
       }catch{}
+    });
+    ws.on("close",()=>{
+      if(ws.liveSessionId)broadcastLive(ws.liveSessionId,"live.viewer.left",{playerId:player.sub,name:player.name});
     });
   } catch { ws.close(1011,"Unable to authorize channel"); }
 });
