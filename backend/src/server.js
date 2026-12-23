@@ -456,7 +456,7 @@ app.post("/v1/watch/posts",auth,asyncRoute(async(req,res)=>{
   const description=String(req.body?.description||"").trim().slice(0,1000);
   const mediaUrl=safeMediaUrl(req.body?.mediaUrl);
   const objectKey=String(req.body?.objectKey||"");
-  const storedMedia=objectKey.startsWith(req.player.sub+"/") && /^[a-f0-9-]{36}\\/(?:[a-f0-9-]{36})\\.(?:mp4|webm|mov)$/i.test(objectKey) ? "neon://"+objectKey : mediaUrl;
+  const storedMedia=objectKey.startsWith(req.player.sub+"/") && /^[a-f0-9-]{36}\/(?:[a-f0-9-]{36})\.(?:mp4|webm|mov)$/i.test(objectKey) ? "neon://"+objectKey : mediaUrl;
   const mediaType=req.body?.mediaType==="clip"?"clip":"video";
   const visibility=req.body?.visibility==="unlisted"?"unlisted":"public";
   if(title.length<2||!storedMedia)return res.status(400).json({error:"A title and a valid HTTPS URL or completed GD+ upload are required."});
@@ -468,7 +468,8 @@ app.post("/v1/watch/posts",auth,asyncRoute(async(req,res)=>{
 app.get("/v1/watch/feed",auth,asyncRoute(async(req,res)=>{
   const cursor=String(req.query.cursor||"");
   const result=await pool.query("SELECT cp.id,cp.title,cp.description,cp.media_url,cp.media_type,cp.created_at,p.id AS creator_id,p.display_name AS creator_name,(SELECT count(*)::int FROM creator_post_likes l WHERE l.post_id=cp.id) AS likes,(SELECT count(*)::int FROM creator_comments c WHERE c.post_id=cp.id) AS comments,EXISTS(SELECT 1 FROM creator_post_likes l WHERE l.post_id=cp.id AND l.player_id=$1) AS liked,EXISTS(SELECT 1 FROM creator_saves s WHERE s.post_id=cp.id AND s.player_id=$1) AS saved FROM creator_posts cp JOIN players p ON p.id=cp.player_id WHERE cp.removed_at IS NULL AND cp.visibility='public' AND ($2='' OR cp.created_at<$2::timestamptz) ORDER BY cp.created_at DESC LIMIT 30",[req.player.sub,cursor]);
-  const posts=await Promise.all(result.rows.map(async post=>({...post,media_url:post.media_url.startsWith("neon://")&&mediaReady?await getSignedUrl(s3,new GetObjectCommand({Bucket:MEDIA_BUCKET,Key:post.media_url.slice(7)}),{expiresIn:3600}):post.media_url})));\n  res.json({posts,nextCursor:posts.length?posts[posts.length-1].created_at:null});
+  const posts=await Promise.all(result.rows.map(async post=>({...post,media_url:post.media_url.startsWith("neon://")&&mediaReady?await getSignedUrl(s3,new GetObjectCommand({Bucket:MEDIA_BUCKET,Key:post.media_url.slice(7)}),{expiresIn:3600}):post.media_url})));
+  res.json({posts,nextCursor:posts.length?posts[posts.length-1].created_at:null});
 }));
 app.post("/v1/watch/posts/:id/like",auth,asyncRoute(async(req,res)=>{
   const post=await pool.query("SELECT player_id FROM creator_posts WHERE id=$1 AND removed_at IS NULL",[req.params.id]);
@@ -498,7 +499,8 @@ app.post("/v1/watch/posts/:id/save",auth,asyncRoute(async(req,res)=>{
 }));
 app.get("/v1/watch/saved",auth,asyncRoute(async(req,res)=>{
   const result=await pool.query("SELECT cp.id,cp.title,cp.description,cp.media_url,cp.media_type,cp.created_at,p.display_name AS creator_name FROM creator_saves s JOIN creator_posts cp ON cp.id=s.post_id JOIN players p ON p.id=cp.player_id WHERE s.player_id=$1 AND cp.removed_at IS NULL ORDER BY s.created_at DESC LIMIT 50",[req.player.sub]);
-  const posts=await Promise.all(result.rows.map(async post=>({...post,media_url:post.media_url.startsWith("neon://")&&mediaReady?await getSignedUrl(s3,new GetObjectCommand({Bucket:MEDIA_BUCKET,Key:post.media_url.slice(7)}),{expiresIn:3600}):post.media_url})));\n  res.json({posts});
+  const posts=await Promise.all(result.rows.map(async post=>({...post,media_url:post.media_url.startsWith("neon://")&&mediaReady?await getSignedUrl(s3,new GetObjectCommand({Bucket:MEDIA_BUCKET,Key:post.media_url.slice(7)}),{expiresIn:3600}):post.media_url})));
+  res.json({posts});
 }));
 app.post("/v1/watch/posts/:id/report",auth,asyncRoute(async(req,res)=>{
   const reason=String(req.body?.reason||"").trim().slice(0,300);
