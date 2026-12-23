@@ -45,7 +45,8 @@ class RacePopup : public Popup {
 
     void ensureSession() {
         if (!m_token.empty()) {
-            loadRooms();
+            if (!m_roomId.empty()) send("GET", "/v1/races/" + m_roomId, RequestKind::RoomStatus);
+            else loadRooms();
             return;
         }
         send("POST", "/v1/session", RequestKind::Session, R"({"displayName":"GD+ Player"})");
@@ -114,6 +115,12 @@ class RacePopup : public Popup {
                 m_token.clear();
                 Mod::get()->setSavedValue("gdplus-race-token", std::string{});
                 setStatus("Session expired. Tap Refresh to reconnect.");
+            } else if (response->code() == 404 && (m_request == RequestKind::RoomStatus || m_request == RequestKind::PollRoom)) {
+                m_roomId.clear();
+                Mod::get()->setSavedValue("gdplus-race-room", std::string{});
+                Mod::get()->setSavedValue("gdplus-race-status", std::string{});
+                setStatus("Saved race room expired. Looking for open rooms...");
+                loadRooms();
             } else {
                 setStatus(fmt::format("Server error ({})", response->code()));
             }
@@ -216,6 +223,7 @@ class RacePopup : public Popup {
         this->setTitle("GD+ RACE");
 
         m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
+        m_roomId = Mod::get()->getSavedValue<std::string>("gdplus-race-room", "");
 
         auto intro = CCLabelBMFont::create("Find racers. Retry as many times as you need.", "chatFont.fnt");
         intro->setScale(.48f);
