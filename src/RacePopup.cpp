@@ -5,6 +5,8 @@
 
 using namespace geode::prelude;
 
+void showGDPlusFriendsPopup();
+
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
 enum class RequestKind { None, Session, QuickMatch, CreateRoom, OpenRooms, SetLevel, StartRace, RoomStatus, PollRoom };
@@ -52,6 +54,8 @@ class RacePopup : public Popup {
     void loadRooms() {
         send("GET", "/v1/races/open", RequestKind::OpenRooms);
     }
+
+    void onFriends(CCObject*) { showGDPlusFriendsPopup(); }
 
     void onQuickMatch(CCObject*) {
         if (m_token.empty()) return ensureSession();
@@ -237,6 +241,11 @@ class RacePopup : public Popup {
             this, menu_selector(RacePopup::onStartRace));
         m_buttonMenu->addChildAtPosition(saveLevel, Anchor::Bottom, {-90.f, 54.f});
         m_buttonMenu->addChildAtPosition(start, Anchor::Bottom, {90.f, 54.f});
+
+        auto friends = CCMenuItemSpriteExtra::create(
+            ButtonSprite::create("Friends", "goldFont.fnt", "GJ_button_02.png", .58f),
+            this, menu_selector(RacePopup::onFriends));
+        m_buttonMenu->addChildAtPosition(friends, Anchor::Top, {128.f, -66.f});
 
         auto quick = CCMenuItemSpriteExtra::create(
             ButtonSprite::create("Quick Match", "goldFont.fnt", "GJ_button_01.png", .75f),
