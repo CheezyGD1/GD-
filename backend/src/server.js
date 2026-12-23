@@ -41,7 +41,7 @@ async function playerFrom(req) {
 }
 async function raceSnapshot(raceId) {
   const result = await pool.query(`
-    SELECT r.id, r.status, r.host_id, r.winner_id, r.level_id, r.level_name, r.max_players,
+    SELECT r.id, r.status, r.host_id, r.winner_id, r.level_id, r.level_name, r.max_players, r.started_at,
       rp.player_id, p.display_name, rp.progress, rp.best_progress, rp.attempts,
       rp.finish_place, rp.finished_at
     FROM races r JOIN race_players rp ON rp.race_id=r.id
@@ -51,6 +51,7 @@ async function raceSnapshot(raceId) {
   const first = result.rows[0];
   return { id:first.id, status:first.status, hostId:first.host_id, winnerId:first.winner_id, levelId:first.level_id,
     levelName:first.level_name, maxPlayers:first.max_players,
+    startAtMs:first.started_at ? new Date(first.started_at).getTime() : null,
     players:result.rows.map(x=>({id:x.player_id,name:x.display_name,progress:x.progress,
       bestProgress:x.best_progress,attempts:x.attempts,place:x.finish_place,finished:!!x.finished_at})) };
 }
@@ -359,9 +360,9 @@ app.patch("/v1/races/:id/level",auth,asyncRoute(async(req,res)=>{
   const race=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.updated",race);res.json({race});
 }));
 app.post("/v1/races/:id/start",auth,asyncRoute(async(req,res)=>{
-  const result=await pool.query("UPDATE races SET status='racing',started_at=now() WHERE id=$1 AND host_id=$2 AND status='waiting' AND level_id IS NOT NULL AND (SELECT count(*) FROM race_players WHERE race_id=$1)>=2 RETURNING id",[req.params.id,req.player.sub]);
-  if(!result.rowCount)return res.status(409).json({error:"Need a selected level and at least two players; only the host can start"});
-  const race=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.started",race);res.json({race});
+  const result=await pool.query("UPDATE races SET started_at=now()+interval '5 seconds' WHERE id=$1 AND host_id=$2 AND status='waiting' AND started_at IS NULL AND level_id IS NOT NULL AND (SELECT count(*) FROM race_players WHERE race_id=$1)>=2 RETURNING id",[req.params.id,req.player.sub]);
+  if(!result.rowCount)return res.status(409).json({error:"Need a selected level and at least two players; only the host can start, and a countdown may already be running."});
+  const race=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.countdown",race);res.json({race});
 }));
 app.post("/v1/races/:id/progress",auth,asyncRoute(async(req,res)=>{
   const progress=Math.max(0,Math.min(100,Math.floor(Number(req.body?.progress)||0)));
@@ -404,6 +405,8 @@ app.get("/v1/races/history",auth,asyncRoute(async(req,res)=>{
   res.json({stats:{races:row.races,wins:row.wins,finishes:row.finishes,avgAttempts:Number(row.avg_attempts),bestProgress:row.best_progress},history:history.rows});
 }));
 app.get("/v1/races/:id",auth,asyncRoute(async(req,res)=>{
+  const started=await pool.query("UPDATE races SET status='racing' WHERE id=$1 AND status='waiting' AND started_at IS NOT NULL AND started_at<=now() RETURNING id",[req.params.id]);
+  if(started.rowCount){const live=await raceSnapshot(req.params.id);broadcast(req.params.id,"race.started",live);}
   const race=await raceSnapshot(req.params.id);if(!race)return res.status(404).json({error:"Race not found"});
   if(!race.players.some(p=>p.id===req.player.sub))return res.status(403).json({error:"Join this race to view it"});
   res.json({race});
