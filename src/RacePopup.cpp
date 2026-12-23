@@ -208,7 +208,7 @@ class RacePopup : public Popup, public cocos2d::extension::WebSocket::Delegate {
         }
         if (m_request == RequestKind::AcceptRaceInvite) {
             auto id=data["race"]["id"].asString();
-            if(id){m_roomId=id.unwrap();Mod::get()->setSavedValue("gdplus-race-room",m_roomId);}
+            if(id){m_roomId=id.unwrap();Mod::get()->setSavedValue("gdplus-race-room",m_roomId);connectRaceSocket();}
             m_firstRaceInvite.clear();
             setStatus("Joined your friend's race lobby.");
             return;
