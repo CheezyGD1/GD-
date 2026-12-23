@@ -171,16 +171,16 @@ class RacePopup : public Popup {
                     auto finished = player["finished"].asBool();
                     auto racerName = name ? name.unwrap() : "Player";
                     if (finished && place && place.unwrap() > 0) {
-                        racerLines += fmt::format("\\n#{} {} — FINISHED ({} attempts)",
+                        racerLines += fmt::format("\n#{} {} — FINISHED ({} attempts)",
                             place.unwrap(), racerName, attempts ? attempts.unwrap() : 0);
                     } else {
-                        racerLines += fmt::format("\\n{}: {}% ({} attempts)",
+                        racerLines += fmt::format("\n{}: {}% ({} attempts)",
                             racerName, progress ? progress.unwrap() : 0, attempts ? attempts.unwrap() : 0);
                     }
                 }
             }
             if (m_roomInfo) {
-                m_roomInfo->setString(fmt::format("ROOM: {}\\nLEVEL: {}\\nPLAYERS: {}/8\\nSTATUS: {}{}",
+                m_roomInfo->setString(fmt::format("ROOM: {}\nLEVEL: {}\nPLAYERS: {}/8\nSTATUS: {}{}",
                     m_roomId.substr(0, 8), levelName ? levelName.unwrap() : "Not selected",
                     playerCount, raceStatus ? raceStatus.unwrap() : "waiting", racerLines).c_str());
             }
