@@ -2,6 +2,7 @@
 #include <Geode/utils/web.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <string>
+#include <algorithm>
 #include <vector>
 
 using namespace geode::prelude;
