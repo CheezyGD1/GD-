@@ -8,17 +8,17 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 
 ## GD+ Hub and social foundation
 - [x] Separate GD+, Friends, Social, and Race entry buttons on the Geometry Dash main menu.
-- [ ] Full GD+ Hub navigation for Friends, Parties, Watch, Race, Creator, and Notifications (the hub is still a summary popup).
-- [x] Native friend list with online/offline presence, incoming request accept/decline, shareable player IDs, and display-name/ID friend requests.
+- [x] Native GD+ Hub popup navigation to Friends, Social, and Race.\n- [ ] Watch, Creator, and dedicated Notifications destinations in the hub.
+- [x] Native friend list with online/offline presence, incoming request accept/decline, shareable player IDs, display-name/ID friend requests, and remove-friend action.
 - [ ] Friend profiles, join-friend actions, playing presence, and privacy controls.
-- [x] Native party screen: create a party, invite by GD+ player ID, accept/decline incoming invites, and leave a party. Backend enforces owner/moderator invite permissions and an eight-member cap.
+- [x] Native party screen: create a party, invite by GD+ player ID, accept/decline incoming invites, leave a party, and send/read stored chat messages. Backend enforces owner/moderator invite permissions and an eight-member cap.
 - [ ] Public/private invite links, member roster/role controls, and kick controls.
 - [ ] Group chats independent of parties.
 - [ ] Activity feed for friend activity and creator uploads.
 - [ ] Profile customization: banners, themes, badges, status message, creator showcase.
 - [ ] Custom presence statuses (Building, Racing, Recording, etc.).
 - [ ] Private friend notes and labels.
-- [x] Native notification inbox with unread markers and mark-as-read action.
+- [x] Native notification inbox with unread markers and mark-as-read action; backend creates friend-request, friend-accepted, party-invite, and race-winner notifications.
 - [ ] Notification preferences and broader event coverage.
 
 ## Race and competition
