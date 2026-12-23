@@ -6,7 +6,7 @@ using namespace geode::prelude;
 
 namespace {
 constexpr auto API = "https://gdplus-race-api.onrender.com";
-enum class WatchRequest { None, Session, Feed, CreatePost, Like, Save, Comment, Follow, Report };
+enum class WatchRequest { None, Session, Feed, CreatePost, Like, Save, Comment, Follow, Report, Search, Trending, Following };
 
 std::string escapeJson(std::string const& value) {
     std::string out;
@@ -54,7 +54,22 @@ class WatchPopup : public Popup {
         send("POST", "/v1/session", WatchRequest::Session, R"({"displayName":"GD+ Player"})");
     }
     void loadFeed() { send("GET", "/v1/watch/feed", WatchRequest::Feed); }
+
     void onRefresh(CCObject*) { loadFeed(); }
+    void onSearch(CCObject*) {
+        auto query=m_title?std::string(m_title->getString()):"";
+        if(query.size()<2){status("Enter at least 2 characters in the title field to search.");return;}
+        std::string encoded;
+        for(char c:query){
+            if(c==' ')encoded+="%20";
+            else if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_')encoded+=c;
+            else{status("Search supports letters, numbers, spaces, - and _.");return;}
+        }
+        send("GET","/v1/watch/feed?q="+encoded,WatchRequest::Search);
+    }
+    void onTrending(CCObject*) { send("GET","/v1/watch/feed?sort=trending",WatchRequest::Trending); }
+    void onFollowing(CCObject*) { send("GET","/v1/watch/feed?sort=following",WatchRequest::Following); }
+
     void onPost(CCObject*) {
         auto title = m_title ? std::string(m_title->getString()) : "";
         auto url = m_url ? std::string(m_url->getString()) : "";
@@ -109,11 +124,14 @@ class WatchPopup : public Popup {
                 loadFeed();
                 return;
             }
-            case WatchRequest::Feed: {
+            case WatchRequest::Feed:
+            case WatchRequest::Search:
+            case WatchRequest::Trending:
+            case WatchRequest::Following: {
                 auto posts = data["posts"].asArray();
                 m_firstPost.clear();
                 m_firstCreator.clear();
-                std::string output = "GD+ WATCH — LATEST VIDEOS\n\n";
+                std::string output = m_request==WatchRequest::Trending ? "GD+ WATCH — TRENDING\n\n" : m_request==WatchRequest::Following ? "GD+ WATCH — FOLLOWING\n\n" : m_request==WatchRequest::Search ? "GD+ WATCH — SEARCH RESULTS\n\n" : "GD+ WATCH — LATEST VIDEOS\n\n";
                 if (posts) for (auto const& post : posts.unwrap()) {
                     auto id = post["id"].asString();
                     auto creatorId = post["creator_id"].asString();
@@ -146,7 +164,7 @@ class WatchPopup : public Popup {
         }
     }
     bool init() override {
-        if (!Popup::init(420.f, 360.f)) return false;
+        if (!Popup::init(420.f, 390.f)) return false;
         setTitle("GD+ WATCH");
         m_token = Mod::get()->getSavedValue<std::string>("gdplus-race-token", "");
         m_status = CCLabelBMFont::create("Loading Watch...", "chatFont.fnt");
@@ -177,6 +195,9 @@ class WatchPopup : public Popup {
         add("Comment", menu_selector(WatchPopup::onComment), 0.f, -12.f);
         add("Follow Creator", menu_selector(WatchPopup::onFollow), -85.f, -42.f);
         add("Report", menu_selector(WatchPopup::onReport), 85.f, -42.f);
+        add("Search", menu_selector(WatchPopup::onSearch), -125.f, -72.f);
+        add("Trending", menu_selector(WatchPopup::onTrending), 0.f, -72.f);
+        add("Following", menu_selector(WatchPopup::onFollowing), 125.f, -72.f);
         m_listener.bind(this, &WatchPopup::onTask);
         connect();
         return true;
