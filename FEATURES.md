@@ -9,22 +9,27 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 ## GD+ Hub and social foundation
 - [x] Separate GD+, Friends, Social, and Race entry buttons on the Geometry Dash main menu.
 - [ ] Full GD+ Hub navigation for Friends, Parties, Watch, Race, Creator, and Notifications (the hub is still a summary popup).
-- [x] Native friend list with online/offline presence, incoming request accept/decline, shareable player IDs, and display-name/ID friend requests.\n- [ ] Friend profiles, join-friend actions, playing presence, and privacy controls.
-- [x] Native party screen: create a party, invite by GD+ player ID, accept/decline incoming invites, and leave a party. Backend enforces owner/moderator invite permissions and an eight-member cap.\n- [ ] Public/private invite links, member roster/role controls, and kick controls.
+- [x] Native friend list with online/offline presence, incoming request accept/decline, shareable player IDs, and display-name/ID friend requests.
+- [ ] Friend profiles, join-friend actions, playing presence, and privacy controls.
+- [x] Native party screen: create a party, invite by GD+ player ID, accept/decline incoming invites, and leave a party. Backend enforces owner/moderator invite permissions and an eight-member cap.
+- [ ] Public/private invite links, member roster/role controls, and kick controls.
 - [ ] Group chats independent of parties.
 - [ ] Activity feed for friend activity and creator uploads.
 - [ ] Profile customization: banners, themes, badges, status message, creator showcase.
 - [ ] Custom presence statuses (Building, Racing, Recording, etc.).
 - [ ] Private friend notes and labels.
-- [x] Native notification inbox with unread markers and mark-as-read action.\n- [ ] Notification preferences and broader event coverage.
+- [x] Native notification inbox with unread markers and mark-as-read action.
+- [ ] Notification preferences and broader event coverage.
 
 ## Race and competition
 - [x] Dedicated Race entry point on the main menu.
-- [x] Initial Race screen explaining the planned race destinations and current online-service limitation.
+- [x] Race screen with online room actions and server-backed room state.
 - [ ] Race screen with in-page tabs for Quick Match, Create Room, Friends, Leaderboards, and History.
-- [x] Online race rooms, quick matchmaking, room creation/join, host level selection, and start endpoint.\n- [ ] Full room browser, friend invites, privacy controls, and synchronized level launch.
+- [x] Online race rooms, quick matchmaking, room creation/join, host level selection, and start endpoint.
+- [ ] Full room browser, friend invites, privacy controls, and synchronized level launch.
 - [ ] Friend challenges and party-to-race flow.
-- [x] Race progress/attempt reporting, player standings, finish places, winner tracking, and in-level progress HUD.\n- [ ] Synchronized countdown, automatic level launch, and reconnect recovery.
+- [x] Race progress/attempt reporting, player standings, finish places, winner tracking, and in-level progress HUD.
+- [ ] Synchronized countdown, automatic level launch, and reconnect recovery.
 - [ ] Race spectator mode.
 - [ ] Custom race rules: attempts, checkpoints, level/difficulty constraints.
 - [ ] Team races.
@@ -35,7 +40,8 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 
 ## Parties, voice, and live presence
 - [ ] Mobile party voice chat with explicit microphone permission, mute/unmute, per-member mute, output selection, and independent voice leave.
-- [x] Party text chat history and send-message UI (server-backed polling/refresh).\n- [ ] Live message delivery and member activity.
+- [x] Party text chat history and send-message UI (server-backed polling/refresh).
+- [ ] Live message delivery and member activity.
 - [ ] GD Live: party members can broadcast gameplay to invited viewers.
 - [ ] Live chat, viewer count, stream permissions, moderation, and report/block controls.
 - [ ] Live notifications for followed creators.
@@ -58,9 +64,12 @@ GD+ is an original Geometry Dash social, creator, and multiplayer expansion. The
 - [ ] Owner/editor/viewer roles, invite permissions, and session moderation.
 - [ ] Collaborative change history, per-user undo boundaries, autosave, version history, and restore.
 - [ ] In-editor chat and optional party voice.
-- [x] In-editor Deco Templates entry, local save, gallery preview slot, selection, placement, rename, and delete.\n- [ ] Reliable thumbnail rendering and polish across iOS devices.
-- [x] Local template library and reuse in another level.\n- [ ] Categories, favorites, search, and richer preview.
-- [x] Template placement into the current editor.\n- [ ] Placement customization and verified undo integration.
+- [x] In-editor Deco Templates entry, local save, gallery preview slot, selection, placement, rename, and delete.
+- [ ] Reliable thumbnail rendering and polish across iOS devices.
+- [x] Local template library and reuse in another level.
+- [ ] Categories, favorites, search, and richer preview.
+- [x] Template placement into the current editor.
+- [ ] Placement customization and verified undo integration.
 - [ ] Community template sharing, discovery, downloads, and report controls.
 - [ ] Deco Template Packs: bundle, publish, download, and import/export template collections.
 - [ ] Object Presets for reusable colors, groups, and object settings.
