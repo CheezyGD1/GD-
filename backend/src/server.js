@@ -196,6 +196,43 @@ app.post("/v1/party-invites/:id/decline",auth,asyncRoute(async(req,res)=>{
   if(!result.rowCount)return res.status(404).json({error:"Invite not found."});
   res.json({ok:true});
 }));
+
+app.patch("/v1/parties/:id/members/:playerId/role",auth,asyncRoute(async(req,res)=>{
+  const role=String(req.body?.role||"");
+  if(!["moderator","member"].includes(role))return res.status(400).json({error:"Role must be moderator or member."});
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const party=await client.query("SELECT owner_id FROM parties WHERE id=$1 FOR UPDATE",[req.params.id]);
+    if(!party.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Party not found."});}
+    if(party.rows[0].owner_id!==req.player.sub){await client.query("ROLLBACK");return res.status(403).json({error:"Only the party owner can change roles."});}
+    if(req.params.playerId===req.player.sub){await client.query("ROLLBACK");return res.status(400).json({error:"The owner role cannot be changed here."});}
+    const target=await client.query("UPDATE party_members SET role=$1 WHERE party_id=$2 AND player_id=$3 RETURNING player_id",[role,req.params.id,req.params.playerId]);
+    if(!target.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Party member not found."});}
+    await client.query("UPDATE parties SET updated_at=now() WHERE id=$1",[req.params.id]);
+    await client.query("COMMIT");
+    res.json({ok:true,playerId:req.params.playerId,role});
+  }catch(err){await client.query("ROLLBACK");throw err;}finally{client.release();}
+}));
+app.delete("/v1/parties/:id/members/:playerId",auth,asyncRoute(async(req,res)=>{
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN");
+    const party=await client.query("SELECT owner_id FROM parties WHERE id=$1 FOR UPDATE",[req.params.id]);
+    if(!party.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Party not found."});}
+    const actor=await client.query("SELECT role FROM party_members WHERE party_id=$1 AND player_id=$2",[req.params.id,req.player.sub]);
+    const target=await client.query("SELECT role FROM party_members WHERE party_id=$1 AND player_id=$2",[req.params.id,req.params.playerId]);
+    if(!actor.rowCount||!target.rowCount){await client.query("ROLLBACK");return res.status(404).json({error:"Party member not found."});}
+    const isOwner=party.rows[0].owner_id===req.player.sub;
+    const isModerator=actor.rows[0].role==="moderator";
+    if(!isOwner&&!(isModerator&&target.rows[0].role==="member")){await client.query("ROLLBACK");return res.status(403).json({error:"Only the owner can remove moderators; moderators can remove members."});}
+    if(req.params.playerId===party.rows[0].owner_id){await client.query("ROLLBACK");return res.status(400).json({error:"The party owner cannot be removed."});}
+    await client.query("DELETE FROM party_members WHERE party_id=$1 AND player_id=$2",[req.params.id,req.params.playerId]);
+    await client.query("UPDATE parties SET updated_at=now() WHERE id=$1",[req.params.id]);
+    await client.query("COMMIT");
+    res.json({ok:true});
+  }catch(err){await client.query("ROLLBACK");throw err;}finally{client.release();}
+}));
 app.post("/v1/parties/:id/leave",auth,asyncRoute(async(req,res)=>{
   const member=await requirePartyMember(req.params.id,req.player.sub);
   if(!member)return res.status(404).json({error:"Party membership not found."});
