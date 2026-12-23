@@ -24,7 +24,7 @@ inline constexpr std::array<FeatureInfo, 9> FEATURES{{
     {"Parties", FeatureStatus::InProgress, "Native party screen supports creation, invite acceptance/decline, friend invites, leaving, stored text chat, a member roster, and owner controls to promote, demote, or remove members."},
     {"Party Voice", FeatureStatus::Planned, "Optional mobile voice with mute and permission controls."},
     {"Race", FeatureStatus::InProgress, "Online rooms, friend invitations, quick match, lobby level selection, progress updates, finish order, race HUD, and personal history/stats; automatic synchronized level launch and invite inbox UI remain unfinished."},
-    {"Watch", FeatureStatus::InProgress, "Native feed and HTTPS video-link posting; backend adds private Neon object uploads, likes, comments, saves, creator follows, and report moderation. Native binary file picker/playback remains."},
+    {"Watch", FeatureStatus::InProgress, "Native feed, search, trending, followed-creator feed, and HTTPS video-link posting; backend adds private Neon object uploads, playlists, likes, comments, saves, creator follows, and report moderation. Native binary file picker/playback remains."},
     {"Editor Collab", FeatureStatus::InProgress, "Native session manager, friend invites, roles, and ordered revisioned operation API; live Geometry Dash object synchronization and editor hooks remain."},
     {"Deco Templates", FeatureStatus::InProgress, "Save selected objects, preview templates, and place them again."},
     {"Notifications", FeatureStatus::InProgress, "Native inbox plus race, creator, editor, and party event records; preferences and push delivery remain."}
